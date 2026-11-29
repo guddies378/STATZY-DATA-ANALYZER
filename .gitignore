@@ -37,3 +37,5 @@ Thumbs.db
 *.xlsx
 *.xls
 *.csv
+# Generated visualization test files
+test_*.html
