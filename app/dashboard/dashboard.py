@@ -17,8 +17,12 @@ if str(PROJECT_ROOT) not in sys.path:
 
 from app.database.connection import SessionLocal
 from app.models import Dataset, DataRecord
-from app.analytics.statistics import analyze_dataset
+from app.analytics.statistics import (
+    analyze_dataset,
+    detect_datetime_column
+)
 from app.analytics.insights import generate_insights
+from app.analytics.predictive import forecast_dataset
 from app.upload import upload_dataset
 
 
@@ -181,7 +185,8 @@ page = st.sidebar.radio(
         "Dataset Explorer",
         "Statistics",
         "Visualizations",
-        "Automated Insights"
+        "Automated Insights",
+        "Predictive Analytics"
     ]
 )
 
@@ -945,4 +950,391 @@ elif page == "Automated Insights":
 
         st.info(
             "Upload a dataset first to generate automated insights."
+        )
+
+
+# --------------------------------------------------
+# PREDICTIVE ANALYTICS
+# --------------------------------------------------
+
+elif page == "Predictive Analytics":
+
+    st.header("Predictive Analytics")
+
+    st.caption(
+        "Forecast future numerical values using "
+        "STATZY's Linear Regression model."
+    )
+
+    st.info(
+        "Forecasts are estimates based on historical data. "
+        "They are not guaranteed results."
+    )
+
+    if datasets:
+
+        selected_dataset = st.selectbox(
+            "Select Dataset",
+            datasets,
+            format_func=lambda item: (
+                f"{item.name} (ID: {item.id})"
+            ),
+            key="predictive_dataset"
+        )
+
+        records = get_dataset_records(
+            selected_dataset.id
+        )
+
+        if records:
+
+            df = pd.DataFrame(records)
+
+            # DETECT DATE COLUMNS
+
+            date_columns = []
+
+            for column in df.columns:
+
+                detected_dates = detect_datetime_column(
+                    column,
+                    df[column]
+                )
+
+                if detected_dates is not None:
+                    date_columns.append(column)
+
+            # DETECT NUMERIC COLUMNS
+
+            numeric_columns = []
+
+            for column in df.columns:
+
+                numeric_values = pd.to_numeric(
+                    df[column],
+                    errors="coerce"
+                )
+
+                if numeric_values.notna().sum() > 0:
+                    numeric_columns.append(column)
+
+            st.subheader("Forecast Configuration")
+
+            if date_columns and numeric_columns:
+
+                col1, col2 = st.columns(2)
+
+                with col1:
+
+                    date_column = st.selectbox(
+                        "Date Column",
+                        date_columns,
+                        key="predictive_date_column",
+                        help="Choose the column containing dates."
+                    )
+
+                with col2:
+
+                    target_column = st.selectbox(
+                        "Target Column",
+                        numeric_columns,
+                        key="predictive_target_column",
+                        help="Choose the numerical column to forecast."
+                    )
+
+                col3, col4 = st.columns(2)
+
+                with col3:
+
+                    periods = st.slider(
+                        "Forecast Periods",
+                        min_value=1,
+                        max_value=90,
+                        value=7,
+                        help=(
+                            "Number of future observations to forecast. "
+                            "The interval depends on the detected "
+                            "or estimated date frequency."
+                        )
+                    )
+
+                with col4:
+
+                    aggregation = st.selectbox(
+                        "Aggregation Method",
+                        ["sum", "mean"],
+                        format_func=lambda value: value.title(),
+                        help=(
+                            "Sum adds values for each date. "
+                            "Mean calculates their average."
+                        )
+                    )
+
+                non_negative = st.checkbox(
+                    "Prevent negative predictions",
+                    value=False,
+                    help=(
+                        "Enable this for values that cannot be negative, "
+                        "such as sales, revenue, or quantities. "
+                        "Negative raw predictions will be limited to zero."
+                    )
+                )
+
+                st.divider()
+
+                if st.button(
+                    "Generate Forecast",
+                    type="primary",
+                    use_container_width=True
+                ):
+
+                    try:
+
+                        with st.spinner(
+                            "Training forecasting model..."
+                        ):
+
+                            result = forecast_dataset(
+                                records=records,
+                                date_column=date_column,
+                                target_column=target_column,
+                                periods=periods,
+                                aggregation=aggregation,
+                                non_negative=non_negative
+                            )
+
+                        st.success(
+                            "Forecast generated successfully!"
+                        )
+
+                        st.subheader(
+                            selected_dataset.name
+                        )
+
+                        st.caption(
+                            f"Dataset ID: {selected_dataset.id}"
+                        )
+
+                        # MODEL SUMMARY
+
+                        col1, col2, col3 = st.columns(3)
+
+                        col1.metric(
+                            "Forecast Model",
+                            result["model"]
+                        )
+
+                        col2.metric(
+                            "Detected Trend",
+                            result["trend"].title()
+                        )
+
+                        col3.metric(
+                            "Historical Observations",
+                            result["training_points"]
+                        )
+
+                        st.caption(
+                            f"Frequency detection: "
+                            f"{result['frequency_method'].title()}"
+                        )
+
+                        # WARNINGS
+
+                        if result["warnings"]:
+
+                            st.subheader("Forecast Warnings")
+
+                            for warning in result["warnings"]:
+
+                                st.warning(warning)
+
+                        else:
+
+                            st.success(
+                                "No forecasting warnings were reported."
+                            )
+
+                        # FORECAST CHART
+
+                        st.subheader(
+                            "Historical Data vs Forecast"
+                        )
+
+                        historical_df = pd.DataFrame(
+                            result["historical_data"]
+                        )
+
+                        forecast_df = pd.DataFrame(
+                            result["forecast"]
+                        )
+
+                        historical_df["date"] = pd.to_datetime(
+                            historical_df["date"]
+                        )
+
+                        forecast_df["date"] = pd.to_datetime(
+                            forecast_df["date"]
+                        )
+
+                        fig = px.line(
+                            historical_df,
+                            x="date",
+                            y="actual",
+                            markers=True,
+                            title=(
+                                f"{target_column}: "
+                                "Historical Values and Forecast"
+                            ),
+                            labels={
+                                "date": "Date",
+                                "actual": "Actual Value"
+                            }
+                        )
+
+                        # CONNECT FORECAST TO LAST HISTORICAL VALUE
+
+                        forecast_dates = [
+                            historical_df["date"].iloc[-1]
+                        ] + forecast_df["date"].tolist()
+
+                        forecast_values = [
+                            float(
+                                historical_df["actual"].iloc[-1]
+                            )
+                        ] + forecast_df["predicted"].tolist()
+
+                        fig.add_scatter(
+                            x=forecast_dates,
+                            y=forecast_values,
+                            mode="lines+markers",
+                            name="Forecast",
+                            line=dict(dash="dash")
+                        )
+
+                        fig.update_layout(
+                            template="plotly_white",
+                            xaxis_title="Date",
+                            yaxis_title=target_column,
+                            legend_title="Data Type",
+                            hovermode="x unified"
+                        )
+
+                        st.plotly_chart(
+                            fig,
+                            use_container_width=True
+                        )
+
+                        # FORECAST RESULTS
+
+                        st.subheader("Forecast Results")
+
+                        display_forecast = forecast_df[
+                            [
+                                "date",
+                                "predicted",
+                                "raw_predicted",
+                                "was_limited_to_zero"
+                            ]
+                        ].copy()
+
+                        display_forecast.columns = [
+                            "Forecast Date",
+                            "Displayed Prediction",
+                            "Raw Prediction",
+                            "Limited to Zero"
+                        ]
+
+                        display_forecast[
+                            "Forecast Date"
+                        ] = display_forecast[
+                            "Forecast Date"
+                        ].dt.strftime("%Y-%m-%d")
+
+                        st.dataframe(
+                            display_forecast,
+                            use_container_width=True,
+                            hide_index=True
+                        )
+
+                        # MODEL DETAILS
+
+                        with st.expander(
+                            "View Forecast Model Details"
+                        ):
+
+                            st.write(
+                                "**Model:**",
+                                result["model"]
+                            )
+
+                            st.write(
+                                "**Target Column:**",
+                                result["target_column"]
+                            )
+
+                            st.write(
+                                "**Date Column:**",
+                                result["date_column"]
+                            )
+
+                            st.write(
+                                "**Aggregation:**",
+                                result["aggregation"].title()
+                            )
+
+                            st.write(
+                                "**Slope per Day:**",
+                                result["slope_per_day"]
+                            )
+
+                            st.write(
+                                "**Forecast Periods:**",
+                                result["forecast_periods"]
+                            )
+
+                            st.write(
+                                "**Non-negative Predictions:**",
+                                result["non_negative"]
+                            )
+
+                        st.caption(
+                            "STATZY uses Linear Regression as a baseline "
+                            "forecasting method. Forecast reliability "
+                            "depends on the amount, quality, and pattern "
+                            "of historical data. Predictions should be "
+                            "reviewed before making business decisions."
+                        )
+
+                    except ValueError as error:
+
+                        st.error(
+                            f"Unable to generate forecast: {error}"
+                        )
+
+                    except Exception as error:
+
+                        st.error(
+                            f"An unexpected forecasting error occurred: "
+                            f"{error}"
+                        )
+
+            else:
+
+                st.warning(
+                    "This dataset needs at least one recognizable "
+                    "date column and one numerical column "
+                    "to use Predictive Analytics."
+                )
+
+        else:
+
+            st.warning(
+                "This dataset contains no records."
+            )
+
+    else:
+
+        st.info(
+            "Upload a dataset first to use Predictive Analytics."
         )

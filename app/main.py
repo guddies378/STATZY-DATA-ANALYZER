@@ -1,12 +1,17 @@
 
+from typing import Literal
+
 from fastapi import FastAPI, UploadFile, File, Depends, HTTPException
 from fastapi.responses import HTMLResponse
+from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 import pandas as pd
 
 from app.models import Dataset, DataRecord
 from app.analytics.statistics import analyze_dataset
 from app.analytics.insights import generate_insights
+from app.analytics.predictive import forecast_dataset
+
 from app.analytics.visualization import (
     create_bar_chart,
     create_histogram,
@@ -23,6 +28,14 @@ app = FastAPI(
     description="AI-powered data analytics platform",
     version="1.0.0"
 )
+
+
+class ForecastRequest(BaseModel):
+    date_column: str
+    target_column: str
+    periods: int = Field(default=7, ge=1, le=90)
+    aggregation: Literal["sum", "mean"] = "sum"
+    non_negative: bool = False
 
 
 @app.get("/")
@@ -127,6 +140,7 @@ def get_dataset_statistics(
             detail=str(error)
         )
 
+
 @app.get("/datasets/{dataset_id}/insights")
 def get_dataset_insights(
     dataset_id: int,
@@ -151,6 +165,38 @@ def get_dataset_insights(
             status_code=400,
             detail=str(error)
         )
+
+
+@app.post("/datasets/{dataset_id}/forecast")
+def get_dataset_forecast(
+    dataset_id: int,
+    request: ForecastRequest,
+    db: Session = Depends(get_db)
+):
+    dataset, df = get_dataset_dataframe(dataset_id, db)
+
+    try:
+        result = forecast_dataset(
+            records=df.to_dict(orient="records"),
+            date_column=request.date_column,
+            target_column=request.target_column,
+            periods=request.periods,
+            aggregation=request.aggregation,
+            non_negative=request.non_negative
+        )
+
+        return {
+            "dataset_id": dataset.id,
+            "dataset_name": dataset.name,
+            "forecast": result
+        }
+
+    except ValueError as error:
+        raise HTTPException(
+            status_code=400,
+            detail=str(error)
+        )
+
 
 @app.get(
     "/datasets/{dataset_id}/charts/bar",
