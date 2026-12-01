@@ -18,6 +18,7 @@ if str(PROJECT_ROOT) not in sys.path:
 from app.database.connection import SessionLocal
 from app.models import Dataset, DataRecord
 from app.analytics.statistics import analyze_dataset
+from app.analytics.insights import generate_insights
 from app.upload import upload_dataset
 
 
@@ -71,6 +72,45 @@ st.markdown("""
 
     div[data-testid="stDataFrame"] {
         border-radius: 10px;
+    }
+
+    .insight-card {
+        background-color: #1e293b;
+        border: 1px solid #334155;
+        border-radius: 12px;
+        padding: 18px;
+        margin-bottom: 14px;
+    }
+
+    .insight-title {
+        color: #f8fafc;
+        font-size: 17px;
+        font-weight: 700;
+        margin-bottom: 8px;
+    }
+
+    .insight-description {
+        color: #cbd5e1;
+        font-size: 14px;
+        line-height: 1.6;
+    }
+
+    .insight-category {
+        color: #60a5fa;
+        font-size: 12px;
+        font-weight: 700;
+        text-transform: uppercase;
+        margin-bottom: 8px;
+    }
+
+    .insight-warning {
+        color: #fbbf24;
+        font-weight: 700;
+    }
+
+    .insight-info {
+        color: #60a5fa;
+        font-weight: 700;
     }
 </style>
 """, unsafe_allow_html=True)
@@ -140,7 +180,8 @@ page = st.sidebar.radio(
         "Overview",
         "Dataset Explorer",
         "Statistics",
-        "Visualizations"
+        "Visualizations",
+        "Automated Insights"
     ]
 )
 
@@ -312,7 +353,6 @@ elif page == "Dataset Explorer":
 
     st.subheader("Your Existing Datasets")
 
-    # Refresh dataset list after uploads
     datasets = get_datasets()
 
     if datasets:
@@ -519,9 +559,7 @@ elif page == "Visualizations":
 
             fig = None
 
-            # --------------------------------------
             # BAR CHART
-            # --------------------------------------
 
             if chart_type == "Bar Chart":
 
@@ -582,9 +620,7 @@ elif page == "Visualizations":
                         "No categorical columns are available."
                     )
 
-            # --------------------------------------
             # HISTOGRAM
-            # --------------------------------------
 
             elif chart_type == "Histogram":
 
@@ -607,9 +643,7 @@ elif page == "Visualizations":
                         "No numeric columns are available."
                     )
 
-            # --------------------------------------
             # LINE CHART
-            # --------------------------------------
 
             elif chart_type == "Line Chart":
 
@@ -689,9 +723,7 @@ elif page == "Visualizations":
                         "A date column and numeric column are required."
                     )
 
-            # --------------------------------------
             # CORRELATION HEATMAP
-            # --------------------------------------
 
             elif chart_type == "Correlation Heatmap":
 
@@ -716,10 +748,6 @@ elif page == "Visualizations":
                         "At least two numeric columns are required."
                     )
 
-            # --------------------------------------
-            # DISPLAY CHART
-            # --------------------------------------
-
             if fig is not None:
 
                 fig.update_layout(
@@ -741,4 +769,180 @@ elif page == "Visualizations":
 
         st.info(
             "Upload a dataset to generate visualizations."
+        )
+
+
+# --------------------------------------------------
+# AUTOMATED INSIGHTS
+# --------------------------------------------------
+
+elif page == "Automated Insights":
+
+    st.header("Automated Data Insights")
+
+    st.caption(
+        "Discover patterns, unusual values, trends, "
+        "correlations, and data quality issues."
+    )
+
+    if datasets:
+
+        selected_dataset = st.selectbox(
+            "Select Dataset",
+            datasets,
+            format_func=lambda item: (
+                f"{item.name} (ID: {item.id})"
+            ),
+            key="insights_dataset"
+        )
+
+        records = get_dataset_records(
+            selected_dataset.id
+        )
+
+        if records:
+
+            with st.spinner(
+                "Analyzing your dataset..."
+            ):
+
+                result = generate_insights(records)
+
+            summary = result["summary"]
+            insights = result["insights"]
+
+            st.subheader(
+                selected_dataset.name
+            )
+
+            st.caption(
+                f"Dataset ID: {selected_dataset.id}"
+            )
+
+            # SUMMARY METRICS
+
+            col1, col2, col3, col4, col5 = st.columns(5)
+
+            col1.metric(
+                "Total Insights",
+                summary["total_insights"]
+            )
+
+            col2.metric(
+                "Outliers",
+                summary["outlier_insights"]
+            )
+
+            col3.metric(
+                "Trends",
+                summary["trend_insights"]
+            )
+
+            col4.metric(
+                "Correlations",
+                summary["correlation_insights"]
+            )
+
+            col5.metric(
+                "Data Quality",
+                summary["data_quality_insights"]
+            )
+
+            st.divider()
+
+            # INSIGHT FILTER
+
+            st.subheader("Analysis Results")
+
+            category_options = {
+                "All Insights": None,
+                "Outliers": "outlier",
+                "Trends": "trend",
+                "Correlations": "correlation",
+                "Data Quality": "data_quality"
+            }
+
+            selected_category = st.selectbox(
+                "Filter Insights",
+                list(category_options.keys())
+            )
+
+            category_filter = category_options[
+                selected_category
+            ]
+
+            filtered_insights = [
+                insight
+                for insight in insights
+                if (
+                    category_filter is None
+                    or insight["category"] == category_filter
+                )
+            ]
+
+            if filtered_insights:
+
+                for index, insight in enumerate(
+                    filtered_insights,
+                    start=1
+                ):
+
+                    severity = insight["severity"]
+
+                    if severity == "warning":
+                        severity_label = "⚠️ WARNING"
+                    else:
+                        severity_label = "ℹ️ INFORMATION"
+
+                    st.markdown(
+                        f"""
+                        <div class="insight-card">
+                            <div class="insight-category">
+                                {insight['category'].replace('_', ' ')}
+                                &nbsp; • &nbsp;
+                                <span class="insight-{'warning' if severity == 'warning' else 'info'}">
+                                    {severity_label}
+                                </span>
+                            </div>
+                            <div class="insight-title">
+                                {index}. {insight['title']}
+                            </div>
+                            <div class="insight-description">
+                                {insight['description']}
+                            </div>
+                        </div>
+                        """,
+                        unsafe_allow_html=True
+                    )
+
+                    with st.expander(
+                        f"View technical details — {insight['title']}"
+                    ):
+
+                        st.json(insight["details"])
+
+            else:
+
+                st.success(
+                    "No insights found for this category."
+                )
+
+            st.divider()
+
+            st.caption(
+                "STATZY Automated Insights uses statistical "
+                "methods. Detected patterns are observations, "
+                "not proof of causation or guaranteed predictions."
+            )
+
+        else:
+
+            st.warning(
+                "This dataset contains no records."
+            )
+
+    else:
+
+        st.info(
+            "Upload a dataset first to generate automated insights."
         )

@@ -6,6 +6,7 @@ import pandas as pd
 
 from app.models import Dataset, DataRecord
 from app.analytics.statistics import analyze_dataset
+from app.analytics.insights import generate_insights
 from app.analytics.visualization import (
     create_bar_chart,
     create_histogram,
@@ -126,6 +127,30 @@ def get_dataset_statistics(
             detail=str(error)
         )
 
+@app.get("/datasets/{dataset_id}/insights")
+def get_dataset_insights(
+    dataset_id: int,
+    db: Session = Depends(get_db)
+):
+    dataset, df = get_dataset_dataframe(dataset_id, db)
+
+    try:
+        result = generate_insights(
+            df.to_dict(orient="records")
+        )
+
+        return {
+            "dataset_id": dataset.id,
+            "dataset_name": dataset.name,
+            "summary": result["summary"],
+            "insights": result["insights"]
+        }
+
+    except ValueError as error:
+        raise HTTPException(
+            status_code=400,
+            detail=str(error)
+        )
 
 @app.get(
     "/datasets/{dataset_id}/charts/bar",
