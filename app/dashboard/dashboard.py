@@ -23,6 +23,7 @@ from app.analytics.statistics import (
 )
 from app.analytics.insights import generate_insights
 from app.analytics.predictive import forecast_dataset
+from app.analytics.trends import analyze_trends
 from app.upload import upload_dataset
 
 
@@ -186,7 +187,8 @@ page = st.sidebar.radio(
         "Statistics",
         "Visualizations",
         "Automated Insights",
-        "Predictive Analytics"
+        "Predictive Analytics",
+        "Advanced Trend Analysis"
     ]
 )
 
@@ -1337,4 +1339,488 @@ elif page == "Predictive Analytics":
 
         st.info(
             "Upload a dataset first to use Predictive Analytics."
+        )
+
+
+# --------------------------------------------------
+# ADVANCED TREND ANALYSIS
+# --------------------------------------------------
+
+elif page == "Advanced Trend Analysis":
+
+    st.header("Advanced Trend Analysis")
+
+    st.caption(
+        "Explore historical patterns, moving averages, "
+        "growth rates, and period-over-period performance."
+    )
+
+    st.info(
+        "Trend analysis describes patterns in historical data. "
+        "It does not guarantee future performance."
+    )
+
+    if datasets:
+
+        selected_dataset = st.selectbox(
+            "Select Dataset",
+            datasets,
+            format_func=lambda item: (
+                f"{item.name} (ID: {item.id})"
+            ),
+            key="trends_dataset"
+        )
+
+        records = get_dataset_records(
+            selected_dataset.id
+        )
+
+        if records:
+
+            df = pd.DataFrame(records)
+
+            # DETECT DATE COLUMNS
+
+            date_columns = []
+
+            for column in df.columns:
+
+                detected_dates = detect_datetime_column(
+                    column,
+                    df[column]
+                )
+
+                if detected_dates is not None:
+                    date_columns.append(column)
+
+            # DETECT NUMERIC COLUMNS
+
+            numeric_columns = []
+
+            for column in df.columns:
+
+                numeric_values = pd.to_numeric(
+                    df[column],
+                    errors="coerce"
+                )
+
+                if numeric_values.notna().sum() > 0:
+                    numeric_columns.append(column)
+
+            if date_columns and numeric_columns:
+
+                st.subheader("Analysis Configuration")
+
+                col1, col2 = st.columns(2)
+
+                with col1:
+
+                    date_column = st.selectbox(
+                        "Date Column",
+                        date_columns,
+                        key="trends_date_column"
+                    )
+
+                with col2:
+
+                    target_column = st.selectbox(
+                        "Numerical Column",
+                        numeric_columns,
+                        key="trends_target_column"
+                    )
+
+                col3, col4 = st.columns(2)
+
+                with col3:
+
+                    moving_average_window = st.slider(
+                        "Moving Average Window",
+                        min_value=1,
+                        max_value=30,
+                        value=3,
+                        help=(
+                            "Number of observations used to calculate "
+                            "the moving average."
+                        )
+                    )
+
+                with col4:
+
+                    comparison_periods = st.slider(
+                        "Comparison Periods",
+                        min_value=1,
+                        max_value=10,
+                        value=2,
+                        help=(
+                            "Number of observations compared in each "
+                            "period. The latest period is compared "
+                            "with the immediately preceding period."
+                        )
+                    )
+
+                col5, col6 = st.columns(2)
+
+                with col5:
+
+                    aggregation = st.selectbox(
+                        "Aggregation Method",
+                        ["sum", "mean"],
+                        format_func=lambda value: value.title(),
+                        key="trends_aggregation",
+                        help=(
+                            "Sum adds values recorded on the same date. "
+                            "Mean calculates their average."
+                        )
+                    )
+
+                with col6:
+
+                    stable_threshold_pct = st.number_input(
+                        "Stable Trend Threshold (%)",
+                        min_value=0.0,
+                        max_value=100.0,
+                        value=1.0,
+                        step=0.5,
+                        help=(
+                            "Changes within this percentage range "
+                            "are classified as stable."
+                        )
+                    )
+
+                st.divider()
+
+                if st.button(
+                    "Analyze Trends",
+                    type="primary",
+                    use_container_width=True,
+                    key="analyze_trends_button"
+                ):
+
+                    try:
+
+                        with st.spinner(
+                            "Analyzing historical trends..."
+                        ):
+
+                            result = analyze_trends(
+                                records=records,
+                                date_column=date_column,
+                                target_column=target_column,
+                                moving_average_window=(
+                                    moving_average_window
+                                ),
+                                aggregation=aggregation,
+                                comparison_periods=comparison_periods,
+                                stable_threshold_pct=(
+                                    stable_threshold_pct
+                                )
+                            )
+
+                        st.success(
+                            "Advanced Trend Analysis completed successfully!"
+                        )
+
+                        st.subheader(
+                            selected_dataset.name
+                        )
+
+                        st.caption(
+                            f"Dataset ID: {selected_dataset.id}"
+                        )
+
+                        # OVERALL TREND METRICS
+
+                        st.subheader("Overall Trend Summary")
+
+                        col1, col2, col3, col4 = st.columns(4)
+
+                        col1.metric(
+                            "Detected Trend",
+                            result["trend"].title()
+                        )
+
+                        col2.metric(
+                            "First Value",
+                            f"{result['first_value']:,.2f}"
+                        )
+
+                        col3.metric(
+                            "Latest Value",
+                            f"{result['last_value']:,.2f}"
+                        )
+
+                        overall_change = result["percentage_change"]
+
+                        col4.metric(
+                            "Overall Change",
+                            (
+                                f"{overall_change:+,.2f}%"
+                                if overall_change is not None
+                                else "N/A"
+                            )
+                        )
+
+                        st.caption(
+                            f"Absolute change: "
+                            f"{result['absolute_change']:+,.2f}"
+                        )
+
+                        st.divider()
+
+                        # PERIOD COMPARISON
+
+                        st.subheader(
+                            "Period-over-Period Comparison"
+                        )
+
+                        comparison = result["period_comparison"]
+
+                        if comparison["available"]:
+
+                            col1, col2, col3 = st.columns(3)
+
+                            col1.metric(
+                                "Previous Period",
+                                f"{comparison['previous_value']:,.2f}",
+                                help=(
+                                    f"{comparison['previous_period']['start']} "
+                                    f"to "
+                                    f"{comparison['previous_period']['end']}"
+                                )
+                            )
+
+                            col2.metric(
+                                "Latest Period",
+                                f"{comparison['latest_value']:,.2f}",
+                                help=(
+                                    f"{comparison['latest_period']['start']} "
+                                    f"to "
+                                    f"{comparison['latest_period']['end']}"
+                                )
+                            )
+
+                            period_change = comparison[
+                                "percentage_change"
+                            ]
+
+                            col3.metric(
+                                "Period Change",
+                                (
+                                    f"{period_change:+,.2f}%"
+                                    if period_change is not None
+                                    else "N/A"
+                                )
+                            )
+
+                            st.write(
+                                "**Comparison Direction:**",
+                                comparison["direction"].title()
+                            )
+
+                            st.caption(
+                                "The comparison uses the latest "
+                                f"{comparison_periods} observations "
+                                "against the preceding "
+                                f"{comparison_periods} observations."
+                            )
+
+                        else:
+
+                            st.warning(
+                                "There are not enough observations "
+                                "for this period comparison. "
+                                "Try reducing the Comparison Periods setting."
+                            )
+
+                        st.divider()
+
+                        # HISTORICAL DATA
+
+                        historical_df = pd.DataFrame(
+                            result["historical_data"]
+                        )
+
+                        historical_df["date"] = pd.to_datetime(
+                            historical_df["date"]
+                        )
+
+                        # ACTUAL VALUES AND MOVING AVERAGE
+
+                        st.subheader(
+                            "Historical Values and Moving Average"
+                        )
+
+                        trend_fig = px.line(
+                            historical_df,
+                            x="date",
+                            y=["actual", "moving_average"],
+                            markers=True,
+                            title=(
+                                f"{target_column}: Actual Values "
+                                "vs Moving Average"
+                            ),
+                            labels={
+                                "date": "Date",
+                                "value": target_column,
+                                "variable": "Metric"
+                            }
+                        )
+
+                        trend_fig.update_layout(
+                            template="plotly_white",
+                            hovermode="x unified",
+                            legend_title="Metric"
+                        )
+
+                        st.plotly_chart(
+                            trend_fig,
+                            use_container_width=True
+                        )
+
+                        # GROWTH RATE CHART
+
+                        st.subheader(
+                            "Period-over-Period Growth Rate"
+                        )
+
+                        growth_df = historical_df.dropna(
+                            subset=["growth_rate"]
+                        ).copy()
+
+                        if not growth_df.empty:
+
+                            growth_fig = px.bar(
+                                growth_df,
+                                x="date",
+                                y="growth_rate",
+                                title=(
+                                    f"{target_column}: Growth Rate (%)"
+                                ),
+                                labels={
+                                    "date": "Date",
+                                    "growth_rate": "Growth Rate (%)"
+                                }
+                            )
+
+                            growth_fig.update_layout(
+                                template="plotly_white",
+                                hovermode="x unified"
+                            )
+
+                            st.plotly_chart(
+                                growth_fig,
+                                use_container_width=True
+                            )
+
+                        else:
+
+                            st.info(
+                                "Growth rates could not be calculated "
+                                "for the available observations."
+                            )
+
+                        # HISTORICAL RESULTS TABLE
+
+                        st.subheader(
+                            "Historical Trend Data"
+                        )
+
+                        display_df = historical_df.copy()
+
+                        display_df["date"] = display_df[
+                            "date"
+                        ].dt.strftime("%Y-%m-%d")
+
+                        display_df.columns = [
+                            "Date",
+                            "Actual Value",
+                            "Moving Average",
+                            "Growth Rate (%)"
+                        ]
+
+                        st.dataframe(
+                            display_df,
+                            use_container_width=True,
+                            hide_index=True
+                        )
+
+                        # ANALYSIS DETAILS
+
+                        with st.expander(
+                            "View Trend Analysis Details"
+                        ):
+
+                            st.write(
+                                "**Date Column:**",
+                                result["date_column"]
+                            )
+
+                            st.write(
+                                "**Target Column:**",
+                                result["target_column"]
+                            )
+
+                            st.write(
+                                "**Aggregation:**",
+                                result["aggregation"].title()
+                            )
+
+                            st.write(
+                                "**Moving Average Window:**",
+                                result["moving_average_window"]
+                            )
+
+                            st.write(
+                                "**Comparison Periods:**",
+                                result["comparison_periods"]
+                            )
+
+                            st.write(
+                                "**Total Observations:**",
+                                result["observations"]
+                            )
+
+                            st.write(
+                                "**Stable Threshold:**",
+                                f"{stable_threshold_pct}%"
+                            )
+
+                        st.caption(
+                            "Moving averages smooth short-term fluctuations. "
+                            "Growth rates compare consecutive observations. "
+                            "Results depend on the quality and quantity "
+                            "of historical data."
+                        )
+
+                    except ValueError as error:
+
+                        st.error(
+                            f"Unable to analyze trends: {error}"
+                        )
+
+                    except Exception as error:
+
+                        st.error(
+                            "An unexpected trend analysis error occurred: "
+                            f"{error}"
+                        )
+
+            else:
+
+                st.warning(
+                    "This dataset needs at least one recognizable "
+                    "date column and one numerical column "
+                    "to use Advanced Trend Analysis."
+                )
+
+        else:
+
+            st.warning(
+                "This dataset contains no records."
+            )
+
+    else:
+
+        st.info(
+            "Upload a dataset first to use Advanced Trend Analysis."
         )
