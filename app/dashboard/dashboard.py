@@ -24,6 +24,10 @@ from app.analytics.statistics import (
 from app.analytics.insights import generate_insights
 from app.analytics.predictive import forecast_dataset
 from app.analytics.trends import analyze_trends
+from app.analytics.cleaning import (
+    inspect_data_quality,
+    clean_dataset
+)
 from app.upload import upload_dataset
 
 
@@ -188,7 +192,8 @@ page = st.sidebar.radio(
         "Visualizations",
         "Automated Insights",
         "Predictive Analytics",
-        "Advanced Trend Analysis"
+        "Advanced Trend Analysis",
+        "Data Quality & Cleaning"
     ]
 )
 
@@ -1823,4 +1828,449 @@ elif page == "Advanced Trend Analysis":
 
         st.info(
             "Upload a dataset first to use Advanced Trend Analysis."
+        )
+
+
+
+# --------------------------------------------------
+# DATA QUALITY & CLEANING
+# --------------------------------------------------
+
+elif page == "Data Quality & Cleaning":
+
+    st.header("Data Quality & Cleaning")
+
+    st.caption(
+        "Inspect missing values, identify duplicates, "
+        "clean inconsistent text, and export improved datasets."
+    )
+
+    st.info(
+        "Cleaning operations work on a separate copy. "
+        "Your original uploaded dataset and database records "
+        "will not be modified."
+    )
+
+    if datasets:
+
+        selected_dataset = st.selectbox(
+            "Select Dataset",
+            datasets,
+            format_func=lambda item: (
+                f"{item.name} (ID: {item.id})"
+            ),
+            key="cleaning_dataset"
+        )
+
+        records = get_dataset_records(
+            selected_dataset.id
+        )
+
+        if records:
+
+            original_df = pd.DataFrame(records)
+
+            # ------------------------------------------
+            # ORIGINAL DATA QUALITY REPORT
+            # ------------------------------------------
+
+            quality_report = inspect_data_quality(
+                records
+            )
+
+            st.subheader("Original Data Quality Overview")
+
+            col1, col2, col3, col4 = st.columns(4)
+
+            col1.metric(
+                "Total Rows",
+                quality_report["total_rows"]
+            )
+
+            col2.metric(
+                "Total Columns",
+                quality_report["total_columns"]
+            )
+
+            col3.metric(
+                "Missing Values",
+                quality_report["total_missing_values"]
+            )
+
+            col4.metric(
+                "Duplicate Rows",
+                quality_report["duplicate_rows"]
+            )
+
+            st.divider()
+
+            # ------------------------------------------
+            # COLUMN QUALITY REPORT
+            # ------------------------------------------
+
+            st.subheader("Column Quality Report")
+
+            column_report_df = pd.DataFrame(
+                quality_report["columns"]
+            )
+
+            column_report_df.columns = [
+                "Column",
+                "Data Type",
+                "Missing Values",
+                "Missing (%)",
+                "Unique Values"
+            ]
+
+            st.dataframe(
+                column_report_df,
+                use_container_width=True,
+                hide_index=True
+            )
+
+            st.divider()
+
+            # ------------------------------------------
+            # CLEANING CONFIGURATION
+            # ------------------------------------------
+
+            st.subheader("Cleaning Configuration")
+
+            missing_strategies = {}
+
+            with st.expander(
+                "Configure Missing Value Handling",
+                expanded=True
+            ):
+
+                st.write(
+                    "Choose how STATZY should handle missing "
+                    "values in each column."
+                )
+
+                for column in original_df.columns:
+
+                    missing_count = int(
+                        original_df[column].isna().sum()
+                    )
+
+                    if missing_count == 0:
+                        continue
+
+                    is_numeric = pd.api.types.is_numeric_dtype(
+                        original_df[column]
+                    )
+
+                    if is_numeric:
+
+                        options = [
+                            "Keep missing values",
+                            "Remove rows",
+                            "Fill with mean",
+                            "Fill with median",
+                            "Fill with mode",
+                            "Fill with zero"
+                        ]
+
+                    else:
+
+                        options = [
+                            "Keep missing values",
+                            "Remove rows",
+                            "Fill with mode",
+                            "Fill with empty string"
+                        ]
+
+                    selected_strategy = st.selectbox(
+                        f"{column} ({missing_count} missing values)",
+                        options,
+                        key=(
+                            f"clean_strategy_"
+                            f"{selected_dataset.id}_{column}"
+                        )
+                    )
+
+                    strategy_mapping = {
+                        "Keep missing values": "keep",
+                        "Remove rows": "drop_rows",
+                        "Fill with mean": "mean",
+                        "Fill with median": "median",
+                        "Fill with mode": "mode",
+                        "Fill with zero": "zero",
+                        "Fill with empty string": "empty_string"
+                    }
+
+                    missing_strategies[column] = (
+                        strategy_mapping[selected_strategy]
+                    )
+
+                if quality_report["total_missing_values"] == 0:
+
+                    st.success(
+                        "No missing values were detected "
+                        "in the original dataset."
+                    )
+
+            remove_duplicates = st.checkbox(
+                "Remove duplicate rows",
+                value=quality_report["duplicate_rows"] > 0,
+                help=(
+                    "Keep the first occurrence of each row "
+                    "and remove subsequent duplicates."
+                )
+            )
+
+            trim_whitespace = st.checkbox(
+                "Trim unnecessary text whitespace",
+                value=True,
+                help=(
+                    "Remove leading and trailing spaces "
+                    "and tab characters from text values."
+                )
+            )
+
+            st.divider()
+
+            # ------------------------------------------
+            # PREVIEW CLEANING
+            # ------------------------------------------
+
+            preview_key = (
+                f"cleaning_preview_{selected_dataset.id}"
+            )
+
+            if st.button(
+                "Preview Cleaning",
+                type="primary",
+                use_container_width=True,
+                key="preview_cleaning_button"
+            ):
+
+                try:
+
+                    cleaned_df = clean_dataset(
+                        records=records,
+                        missing_strategies=missing_strategies,
+                        remove_duplicates=remove_duplicates,
+                        trim_whitespace=trim_whitespace
+                    )
+
+                    st.session_state[preview_key] = (
+                        cleaned_df
+                    )
+
+                    st.success(
+                        "Cleaning preview generated successfully!"
+                    )
+
+                except ValueError as error:
+
+                    st.error(
+                        f"Unable to clean dataset: {error}"
+                    )
+
+                except Exception as error:
+
+                    st.error(
+                        f"Unexpected cleaning error: {error}"
+                    )
+
+            # ------------------------------------------
+            # CLEANING PREVIEW RESULTS
+            # ------------------------------------------
+
+            if preview_key in st.session_state:
+
+                cleaned_df = st.session_state[
+                    preview_key
+                ]
+
+                st.divider()
+
+                st.subheader("Before and After Comparison")
+
+                rows_removed = (
+                    len(original_df) - len(cleaned_df)
+                )
+
+                remaining_missing = int(
+                    cleaned_df.isna().sum().sum()
+                )
+
+                remaining_duplicates = int(
+                    cleaned_df.duplicated().sum()
+                )
+
+                col1, col2, col3, col4 = st.columns(4)
+
+                col1.metric(
+                    "Original Rows",
+                    len(original_df)
+                )
+
+                col2.metric(
+                    "Cleaned Rows",
+                    len(cleaned_df),
+                    delta=(
+                        -rows_removed
+                        if rows_removed > 0
+                        else None
+                    )
+                )
+
+                col3.metric(
+                    "Remaining Missing Values",
+                    remaining_missing
+                )
+
+                col4.metric(
+                    "Remaining Duplicates",
+                    remaining_duplicates
+                )
+
+                st.caption(
+                    f"Rows removed: {rows_removed}"
+                )
+
+                # ORIGINAL PREVIEW
+
+                st.subheader("Original Dataset Preview")
+
+                st.dataframe(
+                    original_df.head(20),
+                    use_container_width=True,
+                    hide_index=True
+                )
+
+                # CLEANED PREVIEW
+
+                st.subheader("Cleaned Dataset Preview")
+
+                st.dataframe(
+                    cleaned_df.head(20),
+                    use_container_width=True,
+                    hide_index=True
+                )
+
+                # --------------------------------------
+                # CLEANED QUALITY REPORT
+                # --------------------------------------
+
+                if not cleaned_df.empty:
+
+                    cleaned_records = (
+                        cleaned_df.to_dict(
+                            orient="records"
+                        )
+                    )
+
+                    cleaned_report = inspect_data_quality(
+                        cleaned_records
+                    )
+
+                    st.subheader(
+                        "Cleaned Data Quality Report"
+                    )
+
+                    cleaned_report_df = pd.DataFrame(
+                        cleaned_report["columns"]
+                    )
+
+                    cleaned_report_df.columns = [
+                        "Column",
+                        "Data Type",
+                        "Missing Values",
+                        "Missing (%)",
+                        "Unique Values"
+                    ]
+
+                    st.dataframe(
+                        cleaned_report_df,
+                        use_container_width=True,
+                        hide_index=True
+                    )
+
+                else:
+
+                    st.warning(
+                        "All rows were removed by the selected "
+                        "cleaning settings. Review your configuration "
+                        "before exporting."
+                    )
+
+                st.divider()
+
+                # --------------------------------------
+                # EXPORT CLEANED DATASET
+                # --------------------------------------
+
+                st.subheader("Export Cleaned Dataset")
+
+                st.caption(
+                    "Download the cleaned copy. The original "
+                    "database dataset remains unchanged."
+                )
+
+                filename_stem = Path(
+                    selected_dataset.filename or selected_dataset.name
+                ).stem
+
+                col1, col2 = st.columns(2)
+
+                with col1:
+
+                    csv_data = cleaned_df.to_csv(
+                        index=False
+                    ).encode("utf-8-sig")
+
+                    st.download_button(
+                        label="Download CSV",
+                        data=csv_data,
+                        file_name=(
+                            f"{filename_stem}_cleaned.csv"
+                        ),
+                        mime="text/csv",
+                        use_container_width=True
+                    )
+
+                with col2:
+
+                    excel_buffer = __import__(
+                        "io"
+                    ).BytesIO()
+
+                    cleaned_df.to_excel(
+                        excel_buffer,
+                        index=False,
+                        engine="openpyxl"
+                    )
+
+                    st.download_button(
+                        label="Download Excel",
+                        data=excel_buffer.getvalue(),
+                        file_name=(
+                            f"{filename_stem}_cleaned.xlsx"
+                        ),
+                        mime=(
+                            "application/vnd.openxmlformats-officedocument."
+                            "spreadsheetml.sheet"
+                        ),
+                        use_container_width=True
+                    )
+
+                st.caption(
+                    "Exporting does not create or overwrite "
+                    "a database dataset."
+                )
+
+        else:
+
+            st.warning(
+                "This dataset contains no records."
+            )
+
+    else:
+
+        st.info(
+            "Upload a dataset first to use Data Quality & Cleaning."
         )
