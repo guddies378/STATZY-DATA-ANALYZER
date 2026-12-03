@@ -28,6 +28,7 @@ from app.analytics.cleaning import (
     inspect_data_quality,
     clean_dataset
 )
+from app.ai.insights import generate_ai_insights
 from app.upload import upload_dataset
 
 
@@ -193,7 +194,8 @@ page = st.sidebar.radio(
         "Automated Insights",
         "Predictive Analytics",
         "Advanced Trend Analysis",
-        "Data Quality & Cleaning"
+        "Data Quality & Cleaning",
+        "AI-Powered Data Insights"
     ]
 )
 
@@ -2273,4 +2275,270 @@ elif page == "Data Quality & Cleaning":
 
         st.info(
             "Upload a dataset first to use Data Quality & Cleaning."
+        )
+
+
+# --------------------------------------------------
+# AI-POWERED DATA INSIGHTS
+# --------------------------------------------------
+
+elif page == "AI-Powered Data Insights":
+
+    st.header("AI-Powered Data Insights")
+
+    st.caption(
+        "Understand your data through plain-language explanations, "
+        "automated recommendations, and executive summaries."
+    )
+
+    st.info(
+        "STATZY uses a local, rule-based intelligence engine. "
+        "No external AI API is required. Your original dataset "
+        "will not be modified."
+    )
+
+    if datasets:
+
+        selected_dataset = st.selectbox(
+            "Select Dataset",
+            datasets,
+            format_func=lambda item: (
+                f"{item.name} (ID: {item.id})"
+            ),
+            key="ai_insights_dataset"
+        )
+
+        records = get_dataset_records(
+            selected_dataset.id
+        )
+
+        if records:
+
+            if st.button(
+                "Generate AI Insights",
+                type="primary",
+                use_container_width=True
+            ):
+
+                try:
+
+                    with st.spinner(
+                        "Analyzing your dataset..."
+                    ):
+
+                        result = generate_ai_insights(
+                            records
+                        )
+
+                    st.session_state["ai_insights_result"] = result
+                    st.session_state["ai_insights_dataset_id"] = (
+                        selected_dataset.id
+                    )
+
+                except Exception as error:
+
+                    st.error(
+                        f"Could not generate insights: {error}"
+                    )
+
+            result = st.session_state.get(
+                "ai_insights_result"
+            )
+
+            result_dataset_id = st.session_state.get(
+                "ai_insights_dataset_id"
+            )
+
+            if (
+                result
+                and result_dataset_id == selected_dataset.id
+            ):
+
+                st.divider()
+
+                # EXECUTIVE SUMMARY
+
+                st.subheader("Executive Summary")
+
+                st.write(
+                    result["executive_summary"]
+                )
+
+                # SUMMARY METRICS
+
+                summary = result["summary"]
+
+                col1, col2, col3, col4 = st.columns(4)
+
+                col1.metric(
+                    "Total Findings",
+                    summary["total_insights"]
+                )
+
+                col2.metric(
+                    "Trend Findings",
+                    summary["trend_insights"]
+                )
+
+                col3.metric(
+                    "Outlier Findings",
+                    summary["outlier_insights"]
+                )
+
+                col4.metric(
+                    "Data Quality Findings",
+                    summary["data_quality_insights"]
+                )
+
+                st.divider()
+
+                # FINDINGS
+
+                st.subheader("Detailed Findings")
+
+                if result["findings"]:
+
+                    for index, finding in enumerate(
+                        result["findings"],
+                        start=1
+                    ):
+
+                        with st.expander(
+                            f"{index}. {finding['title']}",
+                            expanded=True
+                        ):
+
+                            st.caption(
+                                f"Category: {finding['category']} "
+                                f"| Severity: {finding['severity']}"
+                            )
+
+                            st.write(
+                                finding["description"]
+                            )
+
+                            st.markdown("**What this means**")
+
+                            st.write(
+                                finding["explanation"]
+                            )
+
+                            if finding["column"]:
+                                st.caption(
+                                    f"Related column: {finding['column']}"
+                                )
+
+                else:
+
+                    st.success(
+                        "No notable automated findings were detected."
+                    )
+
+                st.divider()
+
+                # RECOMMENDATIONS
+
+                st.subheader("Business Recommendations")
+
+                for index, item in enumerate(
+                    result["recommendations"],
+                    start=1
+                ):
+
+                    st.markdown(
+                        f"**{index}. {item['category'].replace('_', ' ').title()}**"
+                    )
+
+                    st.write(
+                        item["recommendation"]
+                    )
+
+                st.divider()
+
+                # DATA QUALITY SUMMARY
+
+                st.subheader("Data Quality Summary")
+
+                quality = result["data_quality"]
+
+                col1, col2, col3, col4 = st.columns(4)
+
+                col1.metric(
+                    "Total Rows",
+                    quality["total_rows"]
+                )
+
+                col2.metric(
+                    "Total Columns",
+                    quality["total_columns"]
+                )
+
+                col3.metric(
+                    "Missing Values",
+                    quality["missing_values"]
+                )
+
+                col4.metric(
+                    "Duplicate Rows",
+                    quality["duplicate_rows"]
+                )
+
+                st.info(
+                    quality["assessment"]
+                )
+
+                # TREND EXPLANATION
+
+                if result["trend_explanation"]:
+
+                    st.divider()
+
+                    st.subheader("Trend Explanation")
+
+                    st.write(
+                        result["trend_explanation"]["explanation"]
+                    )
+
+                # FORECAST EXPLANATION
+
+                if result["forecast_explanation"]:
+
+                    st.divider()
+
+                    st.subheader("Forecast Explanation")
+
+                    st.write(
+                        result["forecast_explanation"]["explanation"]
+                    )
+
+                    warnings = result["forecast_explanation"]["warnings"]
+
+                    if warnings:
+
+                        st.warning(
+                            "Forecast warnings:\n\n"
+                            + "\n".join(
+                                f"- {warning}"
+                                for warning in warnings
+                            )
+                        )
+
+                st.divider()
+
+                st.caption(
+                    "These explanations are generated from statistical "
+                    "results and predefined rules. They are intended to "
+                    "support analysis, not replace professional judgment."
+                )
+
+        else:
+
+            st.warning(
+                "The selected dataset contains no records."
+            )
+
+    else:
+
+        st.info(
+            "Upload a dataset first to use AI-Powered Data Insights."
         )
