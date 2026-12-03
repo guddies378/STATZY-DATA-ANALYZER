@@ -30,6 +30,10 @@ from app.analytics.cleaning import (
 )
 from app.ai.insights import generate_ai_insights
 from app.upload import upload_dataset
+from app.reports.generator import (
+    generate_pdf_report,
+    generate_excel_report
+)
 
 
 # --------------------------------------------------
@@ -195,7 +199,8 @@ page = st.sidebar.radio(
         "Predictive Analytics",
         "Advanced Trend Analysis",
         "Data Quality & Cleaning",
-        "AI-Powered Data Insights"
+        "AI-Powered Data Insights",
+        "Report Generation"
     ]
 )
 
@@ -2541,4 +2546,145 @@ elif page == "AI-Powered Data Insights":
 
         st.info(
             "Upload a dataset first to use AI-Powered Data Insights."
+        )
+
+# --------------------------------------------------
+# REPORT GENERATION
+# --------------------------------------------------
+
+elif page == "Report Generation":
+
+    st.header("Report Generation")
+
+    st.write(
+        "Generate downloadable PDF and Excel reports "
+        "containing dataset statistics, automated findings, "
+        "AI-powered explanations, and recommendations."
+    )
+
+    datasets = get_datasets()
+
+    if datasets:
+
+        selected_dataset = st.selectbox(
+            "Select Dataset",
+            datasets,
+            format_func=lambda dataset: dataset.name
+        )
+
+        if selected_dataset:
+
+            records = get_dataset_records(selected_dataset.id)
+
+            if records:
+
+                st.divider()
+
+                statistics = analyze_dataset(records)
+
+                automated_insights = generate_insights(records)
+
+                ai_insights = generate_ai_insights(records)
+
+                col1, col2, col3 = st.columns(3)
+
+                col1.metric(
+                    "Total Records",
+                    len(records)
+                )
+
+                col2.metric(
+                    "Total Columns",
+                    len(records[0])
+                )
+
+                col3.metric(
+                    "Available Reports",
+                    2
+                )
+
+                st.divider()
+
+                st.subheader("Report Contents")
+
+                st.markdown(
+                    """
+                    - Dataset information and original records
+                    - Descriptive statistics
+                    - Column statistics and correlations
+                    - Automated analysis findings
+                    - AI-powered executive summary
+                    - Business recommendations
+                    - Data quality summary
+                    """
+                )
+
+                st.divider()
+
+                st.subheader("Download Reports")
+
+                try:
+
+                    pdf_data = generate_pdf_report(
+                        dataset_name=selected_dataset.name,
+                        records=records,
+                        statistics=statistics,
+                        automated_insights=automated_insights,
+                        ai_insights=ai_insights
+                    )
+
+                    excel_data = generate_excel_report(
+                        dataset_name=selected_dataset.name,
+                        records=records,
+                        statistics=statistics,
+                        automated_insights=automated_insights,
+                        ai_insights=ai_insights
+                    )
+
+                    filename = Path(
+                        selected_dataset.filename or selected_dataset.name
+                    ).stem
+
+                    col1, col2 = st.columns(2)
+
+                    with col1:
+
+                        st.download_button(
+                            label="Download PDF Report",
+                            data=pdf_data,
+                            file_name=f"{filename}_report.pdf",
+                            mime="application/pdf",
+                            use_container_width=True
+                        )
+
+                    with col2:
+
+                        st.download_button(
+                            label="Download Excel Report",
+                            data=excel_data,
+                            file_name=f"{filename}_report.xlsx",
+                            mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                            use_container_width=True
+                        )
+
+                    st.success(
+                        "Your PDF and Excel reports are ready!"
+                    )
+
+                except Exception as error:
+
+                    st.error(
+                        f"Unable to generate reports: {error}"
+                    )
+
+            else:
+
+                st.warning(
+                    "The selected dataset contains no records."
+                )
+
+    else:
+
+        st.info(
+            "Upload a dataset first to generate reports."
         )
