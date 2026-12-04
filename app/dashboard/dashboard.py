@@ -53,26 +53,58 @@ st.set_page_config(
 
 st.markdown("""
 <style>
+    /* Main application background */
     .main {
         background-color: #111827;
     }
 
+    /* Main page container spacing */
+    .block-container {
+        padding-top: 2rem;
+        padding-bottom: 3rem;
+        max-width: 1500px;
+    }
+
+    /* Page title */
     .statzy-title {
         font-size: 32px;
         font-weight: 800;
         color: #3b82f6;
+        letter-spacing: -0.8px;
+        margin-bottom: 6px;
     }
 
+    /* Page subtitle */
     .statzy-subtitle {
         color: #94a3b8;
         font-size: 15px;
+        line-height: 1.6;
+        margin-bottom: 18px;
     }
 
+    /* Page headings */
+    h1, h2, h3 {
+        color: #f8fafc;
+        letter-spacing: -0.3px;
+    }
+
+    /* Section spacing */
+    div[data-testid="stVerticalBlock"] > div:has(> div[data-testid="stSubheader"]) {
+        margin-top: 12px;
+    }
+
+    /* Metric cards */
     div[data-testid="stMetric"] {
         background-color: #1e293b;
         padding: 20px;
         border-radius: 12px;
         border: 1px solid #334155;
+        transition: border-color 0.2s ease, transform 0.2s ease;
+    }
+
+    div[data-testid="stMetric"]:hover {
+        border-color: #3b82f6;
+        transform: translateY(-2px);
     }
 
     div[data-testid="stMetricLabel"] {
@@ -84,10 +116,29 @@ st.markdown("""
         font-weight: 700;
     }
 
-    div[data-testid="stDataFrame"] {
-        border-radius: 10px;
+    /* Input controls */
+    div[data-testid="stSelectbox"],
+    div[data-testid="stTextInput"],
+    div[data-testid="stFileUploader"] {
+        margin-bottom: 10px;
     }
 
+    /* Tables */
+    div[data-testid="stDataFrame"] {
+        border-radius: 10px;
+        border: 1px solid #334155;
+        overflow: hidden;
+    }
+
+    /* Expanders */
+    div[data-testid="stExpander"] {
+        background-color: #1e293b;
+        border: 1px solid #334155;
+        border-radius: 10px;
+        margin-bottom: 10px;
+    }
+
+    /* Insight cards */
     .insight-card {
         background-color: #1e293b;
         border: 1px solid #334155;
@@ -126,6 +177,75 @@ st.markdown("""
         color: #60a5fa;
         font-weight: 700;
     }
+
+    /* Divider */
+    hr {
+        border-color: #334155;
+        margin-top: 1.5rem;
+        margin-bottom: 1.5rem;
+    }
+
+    /* Tablet responsiveness */
+@media (max-width: 768px) {
+    .block-container {
+        padding-left: 1rem;
+        padding-right: 1rem;
+    }
+
+    div[data-testid="stHorizontalBlock"] {
+        flex-wrap: wrap;
+        gap: 0.75rem;
+    }
+
+    div[data-testid="stHorizontalBlock"] > div[data-testid="column"] {
+        flex: 1 1 calc(50% - 0.75rem) !important;
+        min-width: calc(50% - 0.75rem) !important;
+    }
+
+    .statzy-title {
+        font-size: 27px;
+    }
+}
+
+/* Mobile responsiveness */
+@media (max-width: 480px) {
+    div[data-testid="stHorizontalBlock"] > div[data-testid="column"] {
+        flex: 1 1 100% !important;
+        min-width: 100% !important;
+    }
+
+    .statzy-title {
+        font-size: 23px;
+    }
+
+    div[data-testid="stMetric"] {
+        padding: 15px;
+    }
+}
+
+/* Consistent notification styling */
+div[data-testid="stAlert"] {
+    border-radius: 12px;
+    border: 1px solid #334155;
+    padding: 0.85rem 1rem;
+}
+
+div[data-testid="stAlert"] [data-testid="stMarkdownContainer"] p {
+    line-height: 1.6;
+}
+
+/* Loading spinner spacing */
+div[data-testid="stSpinner"] {
+    padding-top: 8px;
+    padding-bottom: 8px;
+}
+
+/* Improve button presentation */
+div[data-testid="stButton"] button {
+    border-radius: 8px;
+    font-weight: 600;
+    transition: border-color 0.2s ease;
+}
 </style>
 """, unsafe_allow_html=True)
 
@@ -188,21 +308,27 @@ st.divider()
 
 st.sidebar.title("STATZY")
 
-page = st.sidebar.radio(
+navigation_options = {
+    "WORK · Overview": "Overview",
+    "WORK · Datasets": "Dataset Explorer",
+    "ANALYSIS · Statistics": "Statistics",
+    "ANALYSIS · Charts": "Visualizations",
+    "ANALYSIS · Insights": "Automated Insights",
+    "ADVANCED · Predictive": "Predictive Analytics",
+    "ADVANCED · Trends": "Advanced Trend Analysis",
+    "DATA · Quality": "Data Quality & Cleaning",
+    "AI · Insights": "AI-Powered Data Insights",
+    "REPORTS · Generate": "Report Generation"
+}
+
+selected_navigation = st.sidebar.radio(
     "Navigation",
-    [
-        "Overview",
-        "Dataset Explorer",
-        "Statistics",
-        "Visualizations",
-        "Automated Insights",
-        "Predictive Analytics",
-        "Advanced Trend Analysis",
-        "Data Quality & Cleaning",
-        "AI-Powered Data Insights",
-        "Report Generation"
-    ]
+    list(navigation_options.keys()),
+    index=0,
+    key="statzy_navigation"
 )
+
+page = navigation_options[selected_navigation]
 
 st.sidebar.divider()
 
@@ -226,6 +352,11 @@ if page == "Overview":
 
     st.header("Dashboard Overview")
 
+    st.caption(
+        "Monitor your datasets, track key metrics, "
+        "and explore your analytics workspace."
+    )
+
     total_datasets = len(datasets)
 
     total_records = 0
@@ -240,22 +371,123 @@ if page == "Overview":
         if records:
             total_columns += len(records[0])
 
-    col1, col2, col3 = st.columns(3)
+    average_records = (
+        round(total_records / total_datasets, 1)
+        if total_datasets > 0
+        else 0
+    )
+
+    col1, col2, col3, col4 = st.columns(4)
 
     col1.metric(
         "Total Datasets",
-        total_datasets
+        f"{total_datasets:,}",
+        help="Total number of uploaded datasets."
     )
 
     col2.metric(
         "Total Records",
-        total_records
+        f"{total_records:,}",
+        help="Combined number of records across all datasets."
     )
 
     col3.metric(
         "Total Columns",
-        total_columns
+        f"{total_columns:,}",
+        help="Combined number of columns across all datasets."
     )
+
+    col4.metric(
+        "Average Records",
+        f"{average_records:,}",
+        help="Average number of records per dataset."
+    )
+
+    # DATASET RECORDS CHART
+
+    if datasets:
+
+        st.subheader("Dataset Size Comparison")
+
+        dataset_chart_data = []
+
+        for dataset in datasets:
+
+            records = get_dataset_records(dataset.id)
+
+            dataset_chart_data.append({
+                "Dataset": dataset.name,
+                "Records": len(records)
+            })
+
+        chart_df = pd.DataFrame(dataset_chart_data)
+
+        chart_df = chart_df.sort_values(
+            by="Records",
+            ascending=True
+        )
+
+        fig = px.bar(
+            chart_df,
+            x="Records",
+            y="Dataset",
+            orientation="h",
+            text="Records",
+            color="Records",
+            color_continuous_scale="Blues",
+            title="Dataset Size Comparison",
+            hover_data={
+                "Dataset": True,
+                "Records": True
+            }
+        )
+
+        fig.update_layout(
+            template="plotly_dark",
+            showlegend=False,
+            title={
+                "text": "Dataset Size Comparison",
+                "x": 0.02,
+                "xanchor": "left"
+            },
+            xaxis_title="Number of Records",
+            yaxis_title="",
+            coloraxis_showscale=False,
+            height=max(320, len(chart_df) * 65),
+            margin=dict(l=20, r=40, t=65, b=45),
+            font=dict(
+                family="Arial",
+                size=13
+            ),
+            hoverlabel=dict(
+                font_size=13
+            ),
+            xaxis=dict(
+                showgrid=True,
+                gridcolor="rgba(255,255,255,0.10)",
+                zeroline=False
+            ),
+            yaxis=dict(
+                showgrid=False,
+                automargin=True
+            )
+        )
+
+        fig.update_traces(
+            textposition="outside",
+            cliponaxis=False,
+            marker_line_width=0,
+            hovertemplate=(
+                "<b>%{y}</b><br>"
+                "Records: %{x:,}"
+                "<extra></extra>"
+            )
+        )
+
+        st.plotly_chart(
+            fig,
+            use_container_width=True
+        )
 
     st.subheader("Recent Datasets")
 
@@ -266,6 +498,7 @@ if page == "Overview":
                 "ID": dataset.id,
                 "Dataset Name": dataset.name,
                 "Filename": dataset.filename,
+                "Records": len(get_dataset_records(dataset.id)),
                 "Created": str(dataset.created_at)
             }
             for dataset in datasets
@@ -279,7 +512,10 @@ if page == "Overview":
 
     else:
         st.info(
-            "No datasets have been uploaded yet."
+            "Your analytics workspace is ready! "
+            "You haven't uploaded any datasets yet. "
+            "Go to **Dataset Explorer** to upload your first CSV or Excel file "
+            "and start exploring your data."
         )
 
 
@@ -290,6 +526,11 @@ if page == "Overview":
 elif page == "Dataset Explorer":
 
     st.header("Dataset Explorer")
+
+    st.caption(
+        "Upload, manage, search, filter, and preview "
+        "your datasets in one place."
+    )
 
     st.subheader("Upload New Dataset")
 
@@ -392,6 +633,28 @@ elif page == "Dataset Explorer":
 
             df = pd.DataFrame(records)
 
+            st.subheader(selected_dataset.name)
+
+            total_missing = int(df.isna().sum().sum())
+            total_duplicates = int(df.duplicated().sum())
+
+            col1, col2, col3, col4 = st.columns(4)
+
+            col1.metric("Total Records", f"{len(df):,}")
+            col2.metric("Total Columns", f"{len(df.columns):,}")
+
+            col3.metric(
+                "Missing Values",
+                f"{total_missing:,}",
+                help="Total number of empty cells."
+            )
+
+            col4.metric(
+                "Duplicate Rows",
+                f"{total_duplicates:,}",
+                help="Number of completely duplicated rows."
+            )
+
             st.subheader(
                 selected_dataset.name
             )
@@ -408,10 +671,106 @@ elif page == "Dataset Explorer":
                 len(df.columns)
             )
 
-            st.subheader("Dataset Preview")
+            st.subheader("Interactive Dataset Preview")
+
+            # SEARCH
+            search_query = st.text_input(
+                "Search all columns",
+                placeholder="Enter a value to search...",
+                key=f"dataset_search_{selected_dataset.id}"
+            )
+
+            # FILTER
+            filter_col1, filter_col2 = st.columns(2)
+
+            with filter_col1:
+                filter_column = st.selectbox(
+                    "Filter by column",
+                    ["All columns"] + df.columns.tolist(),
+                    key=f"dataset_filter_column_{selected_dataset.id}"
+                )
+
+            with filter_col2:
+                filter_value = st.text_input(
+                    "Filter value",
+                    placeholder="Enter filter value...",
+                    key=f"dataset_filter_value_{selected_dataset.id}"
+                )
+
+            # CREATE DISPLAY COPY
+            display_df = df.copy()
+
+            # APPLY SEARCH
+            if search_query.strip():
+                search_mask = display_df.astype(str).apply(
+                    lambda column: column.str.contains(
+                        search_query,
+                        case=False,
+                        na=False,
+                        regex=False
+                    )
+                ).any(axis=1)
+
+                display_df = display_df[search_mask]
+
+            # APPLY COLUMN FILTER
+            if filter_value.strip():
+                if filter_column == "All columns":
+                    filter_mask = display_df.astype(str).apply(
+                        lambda column: column.str.contains(
+                            filter_value,
+                            case=False,
+                            na=False,
+                            regex=False
+                        )
+                    ).any(axis=1)
+                else:
+                    filter_mask = display_df[filter_column].astype(
+                        str
+                    ).str.contains(
+                        filter_value,
+                        case=False,
+                        na=False,
+                        regex=False
+                    )
+
+                display_df = display_df[filter_mask]
+
+            st.caption(
+                f"Showing {len(display_df):,} of {len(df):,} records"
+            )
+
+            # PAGINATION
+            page_size = st.selectbox(
+                "Rows per page",
+                [10, 25, 50, 100],
+                index=0,
+                key=f"dataset_page_size_{selected_dataset.id}"
+            )
+
+            total_pages = max(
+                1,
+                (len(display_df) + page_size - 1) // page_size
+            )
+
+            current_page = st.selectbox(
+                "Page",
+                options=list(range(1, total_pages + 1)),
+                format_func=lambda page: (
+                    f"Page {page} of {total_pages}"
+                ),
+                key=f"dataset_current_page_{selected_dataset.id}"
+            )
+
+            start_index = (current_page - 1) * page_size
+            end_index = start_index + page_size
+
+            paginated_df = display_df.iloc[
+                start_index:end_index
+            ]
 
             st.dataframe(
-                df,
+                paginated_df,
                 use_container_width=True,
                 hide_index=True
             )
@@ -419,13 +778,16 @@ elif page == "Dataset Explorer":
         else:
 
             st.warning(
-                "This dataset contains no records."
+                "The selected dataset is empty. "
+                "Upload or select a dataset containing records "
+                "to preview, search, and filter your data."
             )
-
     else:
 
         st.info(
-            "No datasets available. Upload your first dataset above."
+            "Your dataset workspace is empty. "
+            "Upload a CSV or Excel file using the uploader above "
+            "to begin exploring and analyzing your data."
         )
 
 
@@ -436,6 +798,11 @@ elif page == "Dataset Explorer":
 elif page == "Statistics":
 
     st.header("Statistical Analysis")
+
+    st.caption(
+        "Explore descriptive statistics, column summaries, "
+        "and relationships between numerical variables."
+    )
 
     if datasets:
 
@@ -494,11 +861,50 @@ elif page == "Statistics":
                     color_continuous_scale="RdBu_r",
                     zmin=-1,
                     zmax=1,
-                    title="Correlation Matrix"
+                    aspect="auto",
+                    title="Correlation Matrix",
+                    labels={
+                        "color": "Correlation"
+                    }
                 )
 
                 fig.update_layout(
-                    template="plotly_white"
+                    template="plotly_white",
+                    title={
+                        "text": "Correlation Matrix",
+                        "x": 0.5,
+                        "xanchor": "center"
+                    },
+                    height=max(
+                        400,
+                        len(correlation_df.columns) * 65
+                    ),
+                    margin=dict(
+                        l=50,
+                        r=50,
+                        t=80,
+                        b=50
+                    ),
+                    font=dict(
+                        family="Arial",
+                        size=13
+                    ),
+                    coloraxis_colorbar=dict(
+                        title="Correlation",
+                        thickness=15,
+                        len=0.85
+                    )
+                )
+
+                fig.update_traces(
+                    hovertemplate=(
+                        "Column: %{x}<br>"
+                        "Compared with: %{y}<br>"
+                        "Correlation: %{z:.3f}"
+                        "<extra></extra>"
+                    ),
+                    xgap=2,
+                    ygap=2
                 )
 
                 st.plotly_chart(
@@ -516,15 +922,19 @@ elif page == "Statistics":
         else:
 
             st.warning(
-                "This dataset contains no records."
+                "The selected dataset has no records to inspect or clean. "
+                "Upload or select a dataset containing records "
+                "to begin checking missing values, duplicates, "
+                "and data quality issues."
             )
 
     else:
 
         st.info(
-            "No datasets available."
+            "No datasets available for statistical analysis yet. "
+            "Visit **Dataset Explorer** to upload a CSV or Excel file "
+            "before exploring descriptive statistics and correlations."
         )
-
 
 # --------------------------------------------------
 # VISUALIZATIONS
@@ -533,6 +943,11 @@ elif page == "Statistics":
 elif page == "Visualizations":
 
     st.header("Interactive Data Visualizations")
+
+    st.caption(
+        "Turn your data into interactive charts "
+        "to discover patterns and trends."
+    )
 
     if datasets:
 
@@ -612,7 +1027,16 @@ elif page == "Visualizations":
                             chart_data,
                             x=category,
                             y="count",
-                            title=f"Count by {category}"
+                            text="count",
+                            color=category,
+                            color_discrete_sequence=(
+                                px.colors.qualitative.Set2
+                            ),
+                            title=f"Record Count by {category}",
+                            labels={
+                                category: category,
+                                "count": "Number of Records"
+                            }
                         )
 
                     else:
@@ -630,14 +1054,64 @@ elif page == "Visualizations":
                             chart_data,
                             x=category,
                             y=value,
+                            text=value,
+                            color=category,
+                            color_discrete_sequence=(
+                                px.colors.qualitative.Set2
+                            ),
                             title=f"{value} by {category}"
                         )
+
+                    fig.update_layout(
+                        template="plotly_dark",
+                        showlegend=False,
+                        title={
+                            "x": 0.02,
+                            "xanchor": "left"
+                        },
+                        height=450,
+                        margin=dict(
+                            l=40,
+                            r=30,
+                            t=70,
+                            b=90
+                        ),
+                        font=dict(
+                            family="Arial",
+                            size=13
+                        ),
+                        xaxis=dict(
+                            title=category,
+                            tickangle=-35,
+                            showgrid=False
+                        ),
+                        yaxis=dict(
+                            title=(
+                                "Number of Records"
+                                if value == "Record Count"
+                                else value
+                            ),
+                            showgrid=True,
+                            gridcolor="rgba(255,255,255,0.10)",
+                            zeroline=False
+                        )
+                    )
+
+                    fig.update_traces(
+                        textposition="outside",
+                        cliponaxis=False,
+                        marker_line_width=0,
+                        hoverlabel=dict(
+                            font_size=13
+                        )
+                    )
 
                 else:
 
                     st.warning(
                         "No categorical columns are available."
                     )
+
 
             # HISTOGRAM
 
@@ -653,7 +1127,54 @@ elif page == "Visualizations":
                     fig = px.histogram(
                         df,
                         x=column,
-                        title=f"Distribution of {column}"
+                        nbins=20,
+                        title=f"Distribution of {column}",
+                        labels={
+                            column: column,
+                            "count": "Frequency"
+                        },
+                        color_discrete_sequence=["#4C9BE8"],
+                        opacity=0.85
+                    )
+
+                    fig.update_layout(
+                        template="plotly_dark",
+                        title={
+                            "x": 0.02,
+                            "xanchor": "left"
+                        },
+                        height=450,
+                        margin=dict(
+                            l=40,
+                            r=30,
+                            t=70,
+                            b=50
+                        ),
+                        font=dict(
+                            family="Arial",
+                            size=13
+                        ),
+                        xaxis=dict(
+                            title=column,
+                            showgrid=False
+                        ),
+                        yaxis=dict(
+                            title="Frequency",
+                            showgrid=True,
+                            gridcolor="rgba(255,255,255,0.10)",
+                            zeroline=False
+                        ),
+                        bargap=0.08,
+                        hovermode="x"
+                    )
+
+                    fig.update_traces(
+                        marker_line_width=0,
+                        hovertemplate=(
+                            f"{column}: %{{x}}<br>"
+                            "Frequency: %{y}"
+                            "<extra></extra>"
+                        )
                     )
 
                 else:
@@ -727,7 +1248,55 @@ elif page == "Visualizations":
                             x=date_column,
                             y=value_column,
                             markers=True,
-                            title=f"{value_column} over time"
+                            title=f"{value_column} Over Time",
+                            color_discrete_sequence=["#4C9BE8"],
+                            labels={
+                                date_column: "Date",
+                                value_column: value_column
+                            }
+                        )
+
+                        fig.update_layout(
+                            template="plotly_dark",
+                            title={
+                                "x": 0.02,
+                                "xanchor": "left"
+                            },
+                            height=450,
+                            margin=dict(
+                                l=40,
+                                r=30,
+                                t=70,
+                                b=50
+                            ),
+                            font=dict(
+                                family="Arial",
+                                size=13
+                            ),
+                            hovermode="x unified",
+                            xaxis=dict(
+                                title="Date",
+                                showgrid=False
+                            ),
+                            yaxis=dict(
+                                title=value_column,
+                                showgrid=True,
+                                gridcolor="rgba(255,255,255,0.10)",
+                                zeroline=False
+                            )
+                        )
+
+                        fig.update_traces(
+                            line=dict(width=3),
+                            marker=dict(
+                                size=8,
+                                line=dict(width=1)
+                            ),
+                            hovertemplate=(
+                                "Date: %{x|%b %d, %Y}<br>"
+                                f"{value_column}: %{{y:,.2f}}"
+                                "<extra></extra>"
+                            )
                         )
 
                     else:
@@ -758,7 +1327,52 @@ elif page == "Visualizations":
                         color_continuous_scale="RdBu_r",
                         zmin=-1,
                         zmax=1,
+                        aspect="auto",
                         title="Correlation Heatmap"
+                    )
+
+                    fig.update_layout(
+                        template="plotly_dark",
+                        title={
+                            "x": 0.02,
+                            "xanchor": "left"
+                        },
+                        height=max(
+                            450,
+                            len(numeric_columns) * 100
+                        ),
+                        margin=dict(
+                            l=80,
+                            r=40,
+                            t=80,
+                            b=80
+                        ),
+                        font=dict(
+                            family="Arial",
+                            size=13
+                        ),
+                        coloraxis_colorbar=dict(
+                            title="Correlation",
+                            thickness=18,
+                            len=0.85
+                        ),
+                        xaxis=dict(
+                            title="",
+                            side="bottom"
+                        ),
+                        yaxis=dict(
+                            title="",
+                            autorange="reversed"
+                        )
+                    )
+
+                    fig.update_traces(
+                        hovertemplate=(
+                            "Column X: %{x}<br>"
+                            "Column Y: %{y}<br>"
+                            "Correlation: %{z:.2f}"
+                            "<extra></extra>"
+                        )
                     )
 
                 else:
@@ -769,10 +1383,6 @@ elif page == "Visualizations":
 
             if fig is not None:
 
-                fig.update_layout(
-                    template="plotly_white"
-                )
-
                 st.plotly_chart(
                     fig,
                     use_container_width=True
@@ -781,7 +1391,9 @@ elif page == "Visualizations":
         else:
 
             st.warning(
-                "This dataset contains no records."
+                "The selected dataset is empty. "
+                "Upload a dataset containing records to start "
+                "creating interactive visualizations."
             )
 
     else:
@@ -957,7 +1569,9 @@ elif page == "Automated Insights":
         else:
 
             st.warning(
-                "This dataset contains no records."
+                "This dataset has no records to analyze. "
+                "Please select a dataset containing data "
+                "to generate automated insights."
             )
 
     else:
@@ -1344,7 +1958,9 @@ elif page == "Predictive Analytics":
         else:
 
             st.warning(
-                "This dataset contains no records."
+                "The selected dataset contains no historical records. "
+                "Upload or select a dataset with valid records "
+                "before generating a forecast."
             )
 
     else:
@@ -1828,7 +2444,10 @@ elif page == "Advanced Trend Analysis":
         else:
 
             st.warning(
-                "This dataset contains no records."
+                "The selected dataset has no records to inspect or clean. "
+                "Upload or select a dataset containing records "
+                "to check missing values, duplicates, "
+                "and data quality issues."
             )
 
     else:
@@ -2273,7 +2892,9 @@ elif page == "Data Quality & Cleaning":
         else:
 
             st.warning(
-                "This dataset contains no records."
+                "The selected dataset has no historical records "
+                "to analyze. Upload or select a dataset containing "
+                "records to explore trends and growth patterns."
             )
 
     else:
@@ -2539,7 +3160,10 @@ elif page == "AI-Powered Data Insights":
         else:
 
             st.warning(
-                "The selected dataset contains no records."
+                "The selected dataset has no records to analyze. "
+                "Select a dataset containing data to generate "
+                "plain-language explanations, recommendations, "
+                "and an executive summary."
             )
 
     else:
@@ -2680,7 +3304,9 @@ elif page == "Report Generation":
             else:
 
                 st.warning(
-                    "The selected dataset contains no records."
+                    "The selected dataset has no records to include "
+                    "in a report. Select a dataset containing data "
+                    "to generate downloadable PDF and Excel reports."
                 )
 
     else:
