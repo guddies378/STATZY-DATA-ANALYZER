@@ -140,6 +140,12 @@ def get_dataset_statistics(
             detail=str(error)
         )
 
+    except Exception:
+        raise HTTPException(
+            status_code=500,
+            detail="An unexpected error occurred while processing the dataset."
+        )
+
 
 @app.get("/datasets/{dataset_id}/insights")
 def get_dataset_insights(
@@ -164,6 +170,12 @@ def get_dataset_insights(
         raise HTTPException(
             status_code=400,
             detail=str(error)
+        )
+
+    except Exception:
+        raise HTTPException(
+            status_code=500,
+            detail="An unexpected error occurred while processing the dataset."
         )
 
 
@@ -197,6 +209,12 @@ def get_dataset_forecast(
             detail=str(error)
         )
 
+    except Exception:
+        raise HTTPException(
+            status_code=500,
+            detail="An unexpected error occurred while processing the dataset."
+        )
+
 
 @app.get(
     "/datasets/{dataset_id}/charts/bar",
@@ -224,6 +242,12 @@ def get_bar_chart(
     except ValueError as error:
         raise HTTPException(status_code=400, detail=str(error))
 
+    except Exception:
+        raise HTTPException(
+            status_code=500,
+            detail="An unexpected error occurred while generating the chart."
+        )
+
 
 @app.get(
     "/datasets/{dataset_id}/charts/histogram",
@@ -245,6 +269,12 @@ def get_histogram(
 
     except ValueError as error:
         raise HTTPException(status_code=400, detail=str(error))
+
+    except Exception:
+        raise HTTPException(
+            status_code=500,
+            detail="An unexpected error occurred while generating the chart."
+        )
 
 
 @app.get(
@@ -273,6 +303,12 @@ def get_line_chart(
     except ValueError as error:
         raise HTTPException(status_code=400, detail=str(error))
 
+    except Exception:
+        raise HTTPException(
+            status_code=500,
+            detail="An unexpected error occurred while generating the chart."
+        )
+
 
 @app.get(
     "/datasets/{dataset_id}/charts/correlation",
@@ -293,3 +329,9 @@ def get_correlation_heatmap(
 
     except ValueError as error:
         raise HTTPException(status_code=400, detail=str(error))
+
+    except Exception:
+        raise HTTPException(
+            status_code=500,
+            detail="An unexpected error occurred while generating the chart."
+        )  
