@@ -16,20 +16,20 @@ def clean_column_names(df):
 
 def clean_text_values(df):
     """Remove unnecessary whitespace from text values."""
-    for column in df.columns:
-        if (
-            pd.api.types.is_object_dtype(df[column])
-            or pd.api.types.is_string_dtype(df[column])
-        ):
-            df[column] = df[column].apply(
-                lambda value: (
-                    value.strip().replace("\t", "").strip()
-                    if isinstance(value, str)
-                    else value
-                )
-            )
 
-            df[column] = df[column].replace("", pd.NA)
+    text_columns = df.select_dtypes(
+        include=["object", "string"]
+    ).columns
+
+    for column in text_columns:
+
+        df[column] = (
+            df[column]
+            .str.strip()
+            .str.replace("\t", "", regex=False)
+            .str.strip()
+            .replace("", pd.NA)
+        )
 
     return df
 
@@ -37,11 +37,13 @@ def clean_text_values(df):
 def detect_date_columns(df):
     """Automatically detect columns containing dates."""
 
-    date_patterns = [
-        r"^\d{4}[-/.]\d{1,2}[-/.]\d{1,2}$",
-        r"^\d{1,2}[-/.]\d{1,2}[-/.]\d{2,4}$",
-        r"^[A-Za-z]{3,9}\s+\d{1,2},?\s+\d{4}$"
-    ]
+    date_pattern = (
+        r"^(?:"
+        r"\d{4}[-/.]\d{1,2}[-/.]\d{1,2}"
+        r"|\d{1,2}[-/.]\d{1,2}[-/.]\d{2,4}"
+        r"|[A-Za-z]{3,9}\s+\d{1,2},?\s+\d{4}"
+        r")$"
+    )
 
     for column in df.columns:
 
@@ -66,11 +68,8 @@ def detect_date_columns(df):
             for keyword in ["date", "datetime", "timestamp"]
         )
 
-        date_like_rate = non_missing.apply(
-            lambda value: any(
-                re.match(pattern, value)
-                for pattern in date_patterns
-            )
+        date_like_rate = non_missing.str.match(
+            date_pattern
         ).mean()
 
         if not has_date_name and date_like_rate < 0.80:
@@ -82,7 +81,9 @@ def detect_date_columns(df):
             format="mixed"
         )
 
-        success_rate = parsed_dates.loc[non_missing.index].notna().mean()
+        success_rate = parsed_dates.loc[
+            non_missing.index
+        ].notna().mean()
 
         if success_rate >= 0.80:
             df[column] = parsed_dates

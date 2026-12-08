@@ -1,6 +1,7 @@
 
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 import pandas as pd
 import streamlit as st
@@ -254,19 +255,39 @@ div[data-testid="stButton"] button {
 # DATABASE FUNCTIONS
 # --------------------------------------------------
 
-def get_datasets():
+@st.cache_data(ttl=60)
+def _load_datasets():
     db = SessionLocal()
 
     try:
-        return db.query(Dataset).order_by(
+        datasets = db.query(Dataset).order_by(
             Dataset.id.desc()
         ).all()
+
+        return [
+            {
+                "id": dataset.id,
+                "name": dataset.name,
+                "description": dataset.description,
+                "filename": dataset.filename,
+                "created_at": dataset.created_at
+            }
+            for dataset in datasets
+        ]
 
     finally:
         db.close()
 
 
-def get_dataset_records(dataset_id):
+def get_datasets():
+    return [
+        SimpleNamespace(**dataset)
+        for dataset in _load_datasets()
+    ]
+
+
+@st.cache_data(ttl=60)
+def _load_dataset_records(dataset_id):
     db = SessionLocal()
 
     try:
@@ -281,6 +302,14 @@ def get_dataset_records(dataset_id):
 
     finally:
         db.close()
+
+
+def get_dataset_records(dataset_id):
+    return _load_dataset_records(int(dataset_id))
+
+@st.cache_data(ttl=60)
+def get_cached_statistics(records):
+    return analyze_dataset(records)
 
 
 # --------------------------------------------------
@@ -359,17 +388,22 @@ if page == "Overview":
 
     total_datasets = len(datasets)
 
-    total_records = 0
-    total_columns = 0
+    # Load each dataset's records only once
+    dataset_records = {
+        dataset.id: get_dataset_records(dataset.id)
+        for dataset in datasets
+    }
 
-    for dataset in datasets:
+    total_records = sum(
+        len(records)
+        for records in dataset_records.values()
+    )
 
-        records = get_dataset_records(dataset.id)
-
-        total_records += len(records)
-
-        if records:
-            total_columns += len(records[0])
+    total_columns = sum(
+        len(records[0])
+        for records in dataset_records.values()
+        if records
+    )
 
     average_records = (
         round(total_records / total_datasets, 1)
@@ -413,7 +447,7 @@ if page == "Overview":
 
         for dataset in datasets:
 
-            records = get_dataset_records(dataset.id)
+            records = dataset_records[dataset.id]
 
             dataset_chart_data.append({
                 "Dataset": dataset.name,
@@ -498,7 +532,7 @@ if page == "Overview":
                 "ID": dataset.id,
                 "Dataset Name": dataset.name,
                 "Filename": dataset.filename,
-                "Records": len(get_dataset_records(dataset.id)),
+                "Records": len(dataset_records[dataset.id]),
                 "Created": str(dataset.created_at)
             }
             for dataset in datasets
@@ -570,6 +604,9 @@ elif page == "Dataset Explorer":
                         uploaded_file.getvalue(),
                         uploaded_file.name
                     )
+
+                _load_datasets.clear()
+                _load_dataset_records.clear()
 
                 st.success(
                     "Dataset uploaded successfully!"
@@ -821,7 +858,7 @@ elif page == "Statistics":
 
         if records:
 
-            statistics = analyze_dataset(records)
+            statistics = get_cached_statistics(records)
 
             st.subheader("Dataset Summary")
 
@@ -3204,7 +3241,7 @@ elif page == "Report Generation":
 
                 st.divider()
 
-                statistics = analyze_dataset(records)
+                statistics = get_cached_statistics(records)
 
                 automated_insights = generate_insights(records)
 

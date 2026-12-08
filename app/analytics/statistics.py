@@ -1,5 +1,3 @@
-
-import re
 import pandas as pd
 
 
@@ -27,17 +25,16 @@ def detect_datetime_column(column, series):
         for keyword in ["date", "datetime", "timestamp"]
     )
 
-    date_patterns = [
-        r"^\d{4}[-/.]\d{1,2}[-/.]\d{1,2}$",
-        r"^\d{1,2}[-/.]\d{1,2}[-/.]\d{2,4}$",
-        r"^[A-Za-z]{3,9}\s+\d{1,2},?\s+\d{4}$"
-    ]
+    date_pattern = (
+        r"^(?:"
+        r"\d{4}[-/.]\d{1,2}[-/.]\d{1,2}"
+        r"|\d{1,2}[-/.]\d{1,2}[-/.]\d{2,4}"
+        r"|[A-Za-z]{3,9}\s+\d{1,2},?\s+\d{4}"
+        r")$"
+    )
 
-    date_like_rate = non_missing.apply(
-        lambda value: any(
-            re.match(pattern, value)
-            for pattern in date_patterns
-        )
+    date_like_rate = non_missing.str.match(
+        date_pattern
     ).mean()
 
     if not has_date_name and date_like_rate < 0.80:
@@ -49,7 +46,9 @@ def detect_datetime_column(column, series):
         format="mixed"
     )
 
-    success_rate = parsed_dates.loc[non_missing.index].notna().mean()
+    success_rate = parsed_dates.loc[
+        non_missing.index
+    ].notna().mean()
 
     if success_rate >= 0.80:
         return parsed_dates
@@ -130,7 +129,12 @@ def analyze_dataset(records):
                 numeric_columns.append(column)
                 values = numeric_series
 
+                # Calculate descriptive statistics once
+                descriptive = values.describe()
+
+                # Calculate mode
                 mode_counts = values.value_counts()
+
                 modes = (
                     mode_counts[mode_counts == mode_counts.max()].index.tolist()
                     if not mode_counts.empty and mode_counts.max() > 1
@@ -139,14 +143,14 @@ def analyze_dataset(records):
 
                 column_result.update({
                     "data_type": "numeric",
-                    "count": int(values.count()),
-                    "mean": float(values.mean()),
+                    "count": int(descriptive["count"]),
+                    "mean": float(descriptive["mean"]),
                     "median": float(values.median()),
                     "mode": [float(value) for value in modes],
-                    "minimum": float(values.min()),
-                    "maximum": float(values.max()),
+                    "minimum": float(descriptive["min"]),
+                    "maximum": float(descriptive["max"]),
                     "standard_deviation": (
-                        float(values.std())
+                        float(descriptive["std"])
                         if len(values) > 1 else None
                     ),
                     "variance": (
@@ -155,9 +159,9 @@ def analyze_dataset(records):
                     ),
                     "sum": float(values.sum()),
                     "quartiles": {
-                        "25%": float(values.quantile(0.25)),
-                        "50%": float(values.quantile(0.50)),
-                        "75%": float(values.quantile(0.75))
+                        "25%": float(descriptive["25%"]),
+                        "50%": float(descriptive["50%"]),
+                        "75%": float(descriptive["75%"])
                     }
                 })
 
@@ -165,24 +169,26 @@ def analyze_dataset(records):
 
                 # 3. Categorical statistics
                 mode_counts = non_missing.value_counts()
+
                 modes = (
                     mode_counts[mode_counts == mode_counts.max()].index.tolist()
                     if not mode_counts.empty and mode_counts.max() > 1
                     else []
                 )
 
+                top_values = [
+                    {
+                        "value": str(value),
+                        "count": int(count)
+                    }
+                    for value, count in mode_counts.head(5).items()
+                ]
+
                 column_result.update({
                     "data_type": "categorical",
                     "count": int(non_missing.count()),
                     "mode": [str(value) for value in modes],
-                    "top_values": [
-                        {
-                            "value": str(value),
-                            "count": int(count)
-                        }
-                        for value, count in
-                        non_missing.value_counts().head(5).items()
-                    ]
+                    "top_values": top_values
                 })
 
         results["columns"][column] = column_result
