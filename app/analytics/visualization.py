@@ -89,6 +89,7 @@ def create_line_chart(df, date_column, value_column):
 
     chart_data[date_column] = pd.to_datetime(
         chart_data[date_column],
+        format="mixed",
         errors="coerce"
     )
 

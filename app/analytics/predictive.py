@@ -138,9 +138,17 @@ def forecast_dataset(
     inferred_frequency = None
 
     try:
-        inferred_frequency = pd.infer_freq(
-            historical_dates
-        )
+        with pd.option_context(
+            "future.infer_freq_returns_offset",
+            True
+        ):
+            inferred_offset = pd.infer_freq(
+                historical_dates
+            )
+
+        if inferred_offset is not None:
+            inferred_frequency = inferred_offset.freqstr
+
     except (ValueError, TypeError):
         pass
 
