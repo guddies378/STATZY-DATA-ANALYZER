@@ -520,7 +520,7 @@ if page == "Overview":
 
         st.plotly_chart(
             fig,
-            use_container_width=True
+            width="stretch"
         )
 
     st.subheader("Recent Datasets")
@@ -540,7 +540,7 @@ if page == "Overview":
 
         st.dataframe(
             dataset_table,
-            use_container_width=True,
+            width="stretch",
             hide_index=True
         )
 
@@ -588,7 +588,7 @@ elif page == "Dataset Explorer":
         if st.button(
             "Upload Dataset",
             type="primary",
-            use_container_width=True
+            width="stretch"
         ):
 
             db = SessionLocal()
@@ -808,7 +808,7 @@ elif page == "Dataset Explorer":
 
             st.dataframe(
                 paginated_df,
-                use_container_width=True,
+                width="stretch",
                 hide_index=True
             )
 
@@ -946,7 +946,7 @@ elif page == "Statistics":
 
                 st.plotly_chart(
                     fig,
-                    use_container_width=True
+                    width="stretch"
                 )
 
             else:
@@ -1422,7 +1422,7 @@ elif page == "Visualizations":
 
                 st.plotly_chart(
                     fig,
-                    use_container_width=True
+                    width="stretch"
                 )
 
         else:
@@ -1750,7 +1750,7 @@ elif page == "Predictive Analytics":
                 if st.button(
                     "Generate Forecast",
                     type="primary",
-                    use_container_width=True
+                    width="stretch"
                 ):
 
                     try:
@@ -1887,7 +1887,7 @@ elif page == "Predictive Analytics":
 
                         st.plotly_chart(
                             fig,
-                            use_container_width=True
+                            width="stretch"
                         )
 
                         # FORECAST RESULTS
@@ -1918,7 +1918,7 @@ elif page == "Predictive Analytics":
 
                         st.dataframe(
                             display_forecast,
-                            use_container_width=True,
+                            width="stretch",
                             hide_index=True
                         )
 
@@ -2157,7 +2157,7 @@ elif page == "Advanced Trend Analysis":
                 if st.button(
                     "Analyze Trends",
                     type="primary",
-                    use_container_width=True,
+                    width="stretch",
                     key="analyze_trends_button"
                 ):
 
@@ -2339,7 +2339,7 @@ elif page == "Advanced Trend Analysis":
 
                         st.plotly_chart(
                             trend_fig,
-                            use_container_width=True
+                            width="stretch"
                         )
 
                         # GROWTH RATE CHART
@@ -2374,7 +2374,7 @@ elif page == "Advanced Trend Analysis":
 
                             st.plotly_chart(
                                 growth_fig,
-                                use_container_width=True
+                                width="stretch"
                             )
 
                         else:
@@ -2405,7 +2405,7 @@ elif page == "Advanced Trend Analysis":
 
                         st.dataframe(
                             display_df,
-                            use_container_width=True,
+                            width="stretch",
                             hide_index=True
                         )
 
@@ -2587,7 +2587,7 @@ elif page == "Data Quality & Cleaning":
 
             st.dataframe(
                 column_report_df,
-                use_container_width=True,
+                width="stretch",
                 hide_index=True
             )
 
@@ -2705,7 +2705,7 @@ elif page == "Data Quality & Cleaning":
             if st.button(
                 "Preview Cleaning",
                 type="primary",
-                use_container_width=True,
+                width="stretch",
                 key="preview_cleaning_button"
             ):
 
@@ -2801,7 +2801,7 @@ elif page == "Data Quality & Cleaning":
 
                 st.dataframe(
                     original_df.head(20),
-                    use_container_width=True,
+                    width="stretch",
                     hide_index=True
                 )
 
@@ -2811,7 +2811,7 @@ elif page == "Data Quality & Cleaning":
 
                 st.dataframe(
                     cleaned_df.head(20),
-                    use_container_width=True,
+                    width="stretch",
                     hide_index=True
                 )
 
@@ -2849,7 +2849,7 @@ elif page == "Data Quality & Cleaning":
 
                     st.dataframe(
                         cleaned_report_df,
-                        use_container_width=True,
+                        width="stretch",
                         hide_index=True
                     )
 
@@ -2893,7 +2893,7 @@ elif page == "Data Quality & Cleaning":
                             f"{filename_stem}_cleaned.csv"
                         ),
                         mime="text/csv",
-                        use_container_width=True
+                        width="stretch"
                     )
 
                 with col2:
@@ -2918,7 +2918,7 @@ elif page == "Data Quality & Cleaning":
                             "application/vnd.openxmlformats-officedocument."
                             "spreadsheetml.sheet"
                         ),
-                        use_container_width=True
+                        width="stretch"
                     )
 
                 st.caption(
@@ -2980,7 +2980,7 @@ elif page == "AI-Powered Data Insights":
             if st.button(
                 "Generate AI Insights",
                 type="primary",
-                use_container_width=True
+                width="stretch"
             ):
 
                 try:
@@ -3315,7 +3315,7 @@ elif page == "Report Generation":
                             data=pdf_data,
                             file_name=f"{filename}_report.pdf",
                             mime="application/pdf",
-                            use_container_width=True
+                            width="stretch"
                         )
 
                     with col2:
@@ -3325,7 +3325,7 @@ elif page == "Report Generation":
                             data=excel_data,
                             file_name=f"{filename}_report.xlsx",
                             mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                            use_container_width=True
+                            width="stretch"
                         )
 
                     st.success(
