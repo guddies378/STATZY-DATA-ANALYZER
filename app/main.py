@@ -21,6 +21,10 @@ from app.analytics.visualization import (
 
 from app.database.connection import get_db
 from app.upload import upload_dataset
+from app.logging_config import configure_logging
+
+
+logger = configure_logging("api")
 
 
 app = FastAPI(
@@ -71,13 +75,9 @@ async def upload_file(
         )
 
     except Exception:
-        import traceback
-
         db.rollback()
 
-        print("\n========== STATZY UPLOAD ERROR ==========")
-        traceback.print_exc()
-        print("=========================================\n")
+        logger.exception("Unexpected error during dataset upload")
 
         raise HTTPException(
             status_code=500,

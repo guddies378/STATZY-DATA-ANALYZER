@@ -39,3 +39,6 @@ Thumbs.db
 *.csv
 # Generated visualization test files
 test_*.html
+
+# Application logs
+logs/

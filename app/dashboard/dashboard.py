@@ -31,10 +31,14 @@ from app.analytics.cleaning import (
 )
 from app.ai.insights import generate_ai_insights
 from app.upload import upload_dataset
+from app.logging_config import configure_logging
 from app.reports.generator import (
     generate_pdf_report,
     generate_excel_report
 )
+
+
+logger = configure_logging("dashboard")
 
 
 # --------------------------------------------------
@@ -638,6 +642,8 @@ elif page == "Dataset Explorer":
             except Exception as error:
 
                 db.rollback()
+
+                logger.exception("Unexpected dashboard dataset upload error")
 
                 st.error(
                     f"Upload failed: {error}"
@@ -1979,6 +1985,8 @@ elif page == "Predictive Analytics":
 
                     except Exception as error:
 
+                        logger.exception("Unexpected dashboard forecasting error")
+
                         st.error(
                             f"An unexpected forecasting error occurred: "
                             f"{error}"
@@ -2465,6 +2473,8 @@ elif page == "Advanced Trend Analysis":
 
                     except Exception as error:
 
+                        logger.exception("Unexpected dashboard trend analysis error")
+
                         st.error(
                             "An unexpected trend analysis error occurred: "
                             f"{error}"
@@ -2734,6 +2744,8 @@ elif page == "Data Quality & Cleaning":
 
                 except Exception as error:
 
+                    logger.exception("Unexpected dashboard dataset cleaning error")
+
                     st.error(
                         f"Unexpected cleaning error: {error}"
                     )
@@ -2999,6 +3011,8 @@ elif page == "AI-Powered Data Insights":
                     )
 
                 except Exception as error:
+
+                    logger.exception("Unexpected dashboard AI insights error")
 
                     st.error(
                         f"Could not generate insights: {error}"
@@ -3333,6 +3347,8 @@ elif page == "Report Generation":
                     )
 
                 except Exception as error:
+
+                    logger.exception("Unexpected dashboard report generation error")
 
                     st.error(
                         f"Unable to generate reports: {error}"
