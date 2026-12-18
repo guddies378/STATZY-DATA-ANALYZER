@@ -34,6 +34,8 @@ if DATABASE_URL.startswith("sqlite:///"):
             exist_ok=True
         )
 
+        DATABASE_URL = f"sqlite:///{db_path.as_posix()}"
+
 engine = create_engine(
     DATABASE_URL,
     connect_args=(

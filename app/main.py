@@ -51,6 +51,55 @@ def home():
     }
 
 
+@app.get("/datasets")
+def list_datasets(db: Session = Depends(get_db)):
+    datasets = db.query(Dataset).order_by(Dataset.id.desc()).all()
+
+    return {
+        "total": len(datasets),
+        "datasets": [
+            {
+                "id": dataset.id,
+                "name": dataset.name,
+                "description": dataset.description,
+                "filename": dataset.filename,
+                "created_at": (
+                    dataset.created_at.isoformat()
+                    if dataset.created_at else None
+                )
+            }
+            for dataset in datasets
+        ]
+    }
+
+
+@app.delete("/datasets/{dataset_id}")
+def delete_dataset(dataset_id: int, db: Session = Depends(get_db)):
+    dataset = db.query(Dataset).filter(Dataset.id == dataset_id).first()
+
+    if not dataset:
+        raise HTTPException(status_code=404, detail="Dataset not found.")
+
+    try:
+        db.query(DataRecord).filter(
+            DataRecord.dataset_id == dataset_id
+        ).delete(synchronize_session=False)
+        db.delete(dataset)
+        db.commit()
+    except Exception:
+        db.rollback()
+        logger.exception("Unexpected error while deleting dataset")
+        raise HTTPException(
+            status_code=500,
+            detail="An unexpected error occurred while deleting the dataset."
+        )
+
+    return {
+        "message": "Dataset deleted successfully!",
+        "dataset_id": dataset_id
+    }
+
+
 @app.post("/upload")
 async def upload_file(
     file: UploadFile = File(...),

@@ -701,6 +701,57 @@ def test_failed_upload_does_not_create_records(client, test_db):
     assert test_db.query(Dataset).count() == initial_dataset_count
     assert test_db.query(DataRecord).count() == initial_record_count
 
+
+def test_list_datasets(client, test_db):
+    test_db.add(Dataset(
+        name="list_test",
+        filename="list_test.csv"
+    ))
+    test_db.commit()
+
+    response = client.get("/datasets")
+
+    assert response.status_code == 200
+    data = response.json()
+    assert data["total"] >= 1
+    assert any(
+        dataset["name"] == "list_test"
+        for dataset in data["datasets"]
+    )
+
+
+def test_delete_dataset_removes_records(client, test_db):
+    dataset = Dataset(
+        name="delete_test",
+        filename="delete_test.csv"
+    )
+    test_db.add(dataset)
+    test_db.commit()
+    test_db.refresh(dataset)
+    test_db.add(DataRecord(
+        dataset_id=dataset.id,
+        record_data={"sales": 100}
+    ))
+    test_db.commit()
+
+    response = client.delete(f"/datasets/{dataset.id}")
+
+    assert response.status_code == 200
+    assert response.json()["dataset_id"] == dataset.id
+    assert test_db.query(Dataset).filter(
+        Dataset.id == dataset.id
+    ).first() is None
+    assert test_db.query(DataRecord).filter(
+        DataRecord.dataset_id == dataset.id
+    ).count() == 0
+
+
+def test_delete_missing_dataset(client):
+    response = client.delete("/datasets/99999")
+
+    assert response.status_code == 404
+    assert response.json()["detail"] == "Dataset not found."
+
 def test_statistics_handles_unexpected_error(
     client,
     test_db,

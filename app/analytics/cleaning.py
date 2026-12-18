@@ -1,5 +1,6 @@
 
 import pandas as pd
+import numpy as np
 
 
 def records_to_dataframe(records):
@@ -154,17 +155,31 @@ def clean_dataset(
             )
 
         elif method in ["mean", "median"]:
+            numeric_column = pd.to_numeric(
+                df[column],
+                errors="coerce"
+            )
 
-            if not pd.api.types.is_numeric_dtype(df[column]):
+            numeric_column = numeric_column.replace(
+                [np.inf, -np.inf],
+                pd.NA
+            )
+
+            original_values = df[column].dropna()
+
+            if (
+                original_values.empty
+                or numeric_column.loc[original_values.index].isna().any()
+            ):
                 raise ValueError(
                     f"Column '{column}' must be numeric "
                     f"to use {method}."
                 )
 
             fill_value = (
-                df[column].mean()
+                numeric_column.mean()
                 if method == "mean"
-                else df[column].median()
+                else numeric_column.median()
             )
 
             if pd.isna(fill_value):
@@ -173,9 +188,7 @@ def clean_dataset(
                     f"column '{column}'."
                 )
 
-            df[column] = df[column].fillna(
-                fill_value
-            )
+            df[column] = numeric_column.fillna(fill_value)
 
         elif method == "mode":
 

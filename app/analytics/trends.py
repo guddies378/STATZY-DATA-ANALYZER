@@ -34,12 +34,20 @@ def analyze_trends(
     if not records:
         raise ValueError("This dataset contains no records.")
 
-    if moving_average_window < 1:
+    if (
+        isinstance(moving_average_window, bool)
+        or not isinstance(moving_average_window, (int, np.integer))
+        or moving_average_window < 1
+    ):
         raise ValueError(
             "Moving average window must be at least 1."
         )
 
-    if comparison_periods < 1:
+    if (
+        isinstance(comparison_periods, bool)
+        or not isinstance(comparison_periods, (int, np.integer))
+        or comparison_periods < 1
+    ):
         raise ValueError(
             "Comparison periods must be at least 1."
         )
@@ -49,7 +57,12 @@ def analyze_trends(
             "Aggregation must be either 'sum' or 'mean'."
         )
 
-    if stable_threshold_pct < 0:
+    if (
+        isinstance(stable_threshold_pct, bool)
+        or not isinstance(stable_threshold_pct, (int, float, np.integer, np.floating))
+        or not np.isfinite(stable_threshold_pct)
+        or stable_threshold_pct < 0
+    ):
         raise ValueError(
             "Stable threshold cannot be negative."
         )
@@ -287,6 +300,11 @@ def analyze_trends(
         "last_value": last_value,
         "absolute_change": float(difference),
         "percentage_change": (
+            round(float(overall_change_pct), 4)
+            if overall_change_pct is not None
+            else None
+        ),
+        "overall_percentage_change": (
             round(float(overall_change_pct), 4)
             if overall_change_pct is not None
             else None

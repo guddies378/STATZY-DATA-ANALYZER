@@ -7,7 +7,13 @@ import numpy as np
 
 
 def make_json_safe(value):
-    if pd.isna(value):
+    if isinstance(value, (list, dict, tuple)):
+        return str(value)
+
+    try:
+        if pd.isna(value):
+            return None
+    except (TypeError, ValueError):
         return None
 
     if isinstance(value, pd.Timestamp):
@@ -32,14 +38,18 @@ def upload_dataset(db: Session, file_content, filename):
     df = read_dataset(file_content, filename)
 
     # Generate a unique dataset name
-    original_name = filename
+    original_name = str(filename or "uploaded_dataset")
     name = original_name
     counter = 1
 
     while db.query(Dataset).filter(
         Dataset.name == name
     ).first():
-        name = f"{original_name.rsplit('.', 1)[0]} ({counter}).{original_name.rsplit('.', 1)[-1]}"
+        stem, separator, extension = original_name.rpartition(".")
+        if separator:
+            name = f"{stem} ({counter}).{extension}"
+        else:
+            name = f"{original_name} ({counter})"
         counter += 1
 
     dataset = Dataset(

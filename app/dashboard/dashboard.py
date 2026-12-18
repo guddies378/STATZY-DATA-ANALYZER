@@ -1,5 +1,8 @@
 
+import importlib
 import sys
+import base64
+import re
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -32,13 +35,115 @@ from app.analytics.cleaning import (
 from app.ai.insights import generate_ai_insights
 from app.upload import upload_dataset
 from app.logging_config import configure_logging
-from app.reports.generator import (
-    generate_pdf_report,
-    generate_excel_report
-)
+from app.reports import generator as report_generator
 
 
 logger = configure_logging("dashboard")
+
+
+CHART_COLORS = [
+    "#b7ef55",
+    "#70c8c3",
+    "#c7a8ff",
+    "#f2c66d",
+    "#73aaf5",
+]
+
+
+def apply_statzy_chart_theme(fig):
+    """Apply the dashboard theme consistently to every Plotly chart."""
+    fig.update_layout(
+        template="plotly_dark",
+        paper_bgcolor="rgba(17,21,18,0)",
+        plot_bgcolor="rgba(17,21,18,0.42)",
+        font=dict(
+            family="Inter, Segoe UI, Arial",
+            size=13,
+            color="#edf2eb"
+        ),
+        title=dict(
+            font=dict(size=18, color="#f4f7f1"),
+            x=0.02,
+            xanchor="left"
+        ),
+        margin=dict(l=40, r=24, t=64, b=48),
+        hovermode="x unified",
+        hoverlabel=dict(
+            bgcolor="#111512",
+            bordercolor="#3a493f",
+            font=dict(size=13, color="#f4f7f1")
+        ),
+        legend=dict(
+            orientation="h",
+            yanchor="bottom",
+            y=1.02,
+            xanchor="right",
+            x=1,
+            font=dict(size=12, color="#c9d3ca")
+        ),
+        xaxis=dict(
+            title_font=dict(size=12, color="#c9d3ca"),
+            tickfont=dict(size=12, color="#aeb8b0"),
+            showgrid=False,
+            zeroline=False,
+            linecolor="#2b352f",
+            tickcolor="#2b352f"
+        ),
+        yaxis=dict(
+            title_font=dict(size=12, color="#c9d3ca"),
+            tickfont=dict(size=12, color="#aeb8b0"),
+            showgrid=True,
+            gridcolor="rgba(237,242,235,0.08)",
+            zeroline=False,
+            linecolor="#2b352f",
+            tickcolor="#2b352f"
+        )
+    )
+
+    for index, trace in enumerate(fig.data):
+        if trace.type in ("bar", "histogram"):
+            if trace.marker and trace.marker.colorscale:
+                continue
+            trace.marker.update(
+                line=dict(width=0),
+                opacity=0.92,
+                color=CHART_COLORS[index % len(CHART_COLORS)]
+            )
+        elif trace.type == "scatter":
+            trace.line = trace.line or {}
+            trace.line.update(
+                width=3,
+                color=CHART_COLORS[index % len(CHART_COLORS)]
+            )
+            trace.marker = trace.marker or {}
+            trace.marker.update(
+                size=7,
+                color=CHART_COLORS[index % len(CHART_COLORS)],
+                line=dict(width=1, color="#f4f7f1")
+            )
+
+    fig.update_layout(
+        coloraxis=dict(
+            colorbar=dict(
+                title_font=dict(size=12, color="#c9d3ca"),
+                tickfont=dict(size=11, color="#c9d3ca"),
+                thickness=14,
+                outlinewidth=0,
+                len=0.82
+            )
+        )
+    )
+
+    return fig
+
+
+def statzy_plotly_chart(fig, **kwargs):
+    return st.plotly_chart(
+        apply_statzy_chart_theme(fig),
+        width="stretch",
+        theme=None,
+        **kwargs
+    )
 
 
 # --------------------------------------------------
@@ -47,8 +152,9 @@ logger = configure_logging("dashboard")
 
 st.set_page_config(
     page_title="STATZY DATA ANALYZER",
-    page_icon="📊",
-    layout="wide"
+    page_icon=str(PROJECT_ROOT / "assets" / "statzy-mark.svg"),
+    layout="wide",
+    initial_sidebar_state="auto"
 )
 
 
@@ -58,199 +164,891 @@ st.set_page_config(
 
 st.markdown("""
 <style>
-    /* Main application background */
-    .main {
-        background-color: #111827;
+    :root {
+        --canvas: #090b0a;
+        --surface: #111512;
+        --surface-raised: #171c18;
+        --surface-hover: #1b221d;
+        --line: #26302a;
+        --line-strong: #3b4940;
+        --text: #f2f5ef;
+        --muted: #9ca79f;
+        --accent: #b8ed62;
+        --accent-soft: rgba(184, 237, 98, 0.09);
+        --accent-glow: rgba(184, 237, 98, 0.16);
     }
 
-    /* Main page container spacing */
+    .stApp {
+        background:
+            radial-gradient(ellipse at 78% -18%, rgba(111, 159, 79, 0.08), transparent 34rem),
+            var(--canvas);
+        color: var(--text);
+        font-family: Inter, "Segoe UI", -apple-system, BlinkMacSystemFont, sans-serif;
+    }
+
+    [data-testid="stHeader"] {
+        height: 0;
+        background: transparent;
+    }
+
+    [data-testid="stToolbar"],
+    #MainMenu,
+    footer {
+        visibility: hidden;
+    }
+
     .block-container {
-        padding-top: 2rem;
-        padding-bottom: 3rem;
-        max-width: 1500px;
+        max-width: 1380px;
+        padding: 1.1rem 2rem 3rem;
     }
 
-    /* Page title */
-    .statzy-title {
-        font-size: 32px;
-        font-weight: 800;
-        color: #3b82f6;
-        letter-spacing: -0.8px;
-        margin-bottom: 6px;
+    h1, h2, h3, h4 {
+        color: var(--text);
+        letter-spacing: -0.035em;
     }
 
-    /* Page subtitle */
-    .statzy-subtitle {
-        color: #94a3b8;
-        font-size: 15px;
+    h1 { font-weight: 750; }
+    h2, h3 { font-weight: 680; }
+    p, label, li { color: #dde5dc; }
+
+    [data-testid="stHeading"] h1,
+    [data-testid="stHeading"] h2,
+    [data-testid="stHeading"] h3 {
+        color: var(--text);
+        font-size: 30px;
+        font-weight: 780;
+        letter-spacing: -0.045em;
+    }
+
+    [data-testid="stCaptionContainer"],
+    [data-testid="stCaptionContainer"] p {
+        color: var(--muted) !important;
+        font-size: 14px;
         line-height: 1.6;
-        margin-bottom: 18px;
     }
 
-    /* Page headings */
-    h1, h2, h3 {
-        color: #f8fafc;
-        letter-spacing: -0.3px;
+    .statzy-brand {
+        display: flex;
+        align-items: center;
+        gap: 14px;
+        margin: 0 0 4px;
     }
 
-    /* Section spacing */
-    div[data-testid="stVerticalBlock"] > div:has(> div[data-testid="stSubheader"]) {
-        margin-top: 12px;
+    .statzy-brand img {
+        width: 40px;
+        height: 40px;
+        border-radius: 10px;
+        box-shadow: 0 8px 24px rgba(0, 0, 0, 0.22);
     }
 
-    /* Metric cards */
+    .statzy-brand::after {
+        content: "DATA INTELLIGENCE";
+        margin-left: auto;
+        align-self: flex-start;
+        margin-top: 2px;
+        padding: 7px 10px;
+        color: var(--accent);
+        background: rgba(184, 237, 98, 0.055);
+        border: 1px solid rgba(184, 237, 98, 0.16);
+        border-radius: 999px;
+        font-size: 9px;
+        font-weight: 800;
+        letter-spacing: 0.16em;
+        box-shadow: none;
+    }
+
+    .statzy-wordmark {
+        color: var(--text);
+        font-size: 24px;
+        font-weight: 820;
+        letter-spacing: 0.13em;
+        line-height: 1.1;
+    }
+
+    .statzy-wordmark span { color: var(--accent); }
+
+    .statzy-kicker {
+        margin-top: 4px;
+        color: var(--muted);
+        font-size: 10px;
+        font-weight: 700;
+        letter-spacing: 0.2em;
+        text-transform: uppercase;
+    }
+
+    .statzy-subtitle {
+        margin: 0 0 14px 54px;
+        color: var(--muted);
+        font-size: 13px;
+        line-height: 1.5;
+    }
+
+    section[data-testid="stSidebar"] {
+        display: flex !important;
+        width: 232px !important;
+        min-width: 232px !important;
+        height: 100vh !important;
+        visibility: visible !important;
+        transform: none !important;
+        background: #0d110e;
+        border-right: 1px solid #252e28;
+        box-shadow: none;
+        overflow: hidden;
+        z-index: 100;
+    }
+
+    section[data-testid="stSidebar"] > div {
+        width: 232px;
+        max-width: 232px;
+        height: 100vh;
+        min-height: 100vh;
+        padding: 0.65rem 0.65rem 0.5rem;
+        overflow: hidden !important;
+        scrollbar-width: none;
+    }
+
+    section[data-testid="stSidebar"] > div::-webkit-scrollbar {
+        display: none;
+        width: 0;
+        height: 0;
+    }
+
+    section[data-testid="stSidebar"] > div:first-child,
+    section[data-testid="stSidebar"] [data-testid="stSidebarContent"] {
+        width: 232px !important;
+        max-width: 232px !important;
+        flex: 0 0 232px !important;
+    }
+
+    [data-testid="stSidebarUserContent"] {
+        display: flex;
+        flex-direction: column;
+        width: 232px !important;
+        max-width: 232px !important;
+    }
+
+    [data-testid="stSidebarCollapseButton"],
+    [data-testid="collapsedControl"] {
+        display: flex !important;
+        opacity: 1 !important;
+        visibility: visible !important;
+        pointer-events: auto !important;
+    }
+
+    section[data-testid="stSidebar"] [data-testid="stSidebarCollapseButton"] {
+        margin: 0.25rem 0.25rem 0 auto;
+        color: #aeb8b0;
+    }
+
+    section[data-testid="stSidebar"] [data-testid="stSidebarCollapseButton"]:hover {
+        color: var(--accent);
+        background: var(--accent-soft);
+    }
+
+    section[data-testid="stSidebar"] h1,
+    section[data-testid="stSidebar"] h2,
+    section[data-testid="stSidebar"] h3 {
+        color: var(--text);
+    }
+
+    section[data-testid="stSidebar"] [data-testid="stRadio"] {
+        margin-top: 0;
+    }
+
+    section[data-testid="stSidebar"] [data-testid="stRadio"] > label {
+        margin: 0 8px 4px;
+        color: #7e8a81 !important;
+        font-size: 10px;
+        font-weight: 800;
+        letter-spacing: 0.14em;
+        text-transform: uppercase;
+    }
+
+    section[data-testid="stSidebar"] label[data-testid="stRadioOption"] {
+        position: relative;
+        display: flex;
+        align-items: center;
+        width: 208px !important;
+        max-width: 208px !important;
+        min-height: 36px;
+        margin: 2px 8px;
+        padding: 7px 12px;
+        border: 1px solid transparent;
+        border-radius: 7px;
+        color: #bdc7bf;
+        font-size: 13px;
+        font-weight: 620;
+        transition: background 160ms ease, color 160ms ease, transform 160ms ease;
+    }
+
+    section[data-testid="stSidebar"] label[data-testid="stRadioOption"] > div {
+        display: flex;
+        align-items: center;
+        width: 100%;
+    }
+
+    section[data-testid="stSidebar"] label[data-testid="stRadioOption"] > div > div:first-child,
+    section[data-testid="stSidebar"] label[data-testid="stRadioOption"] > span {
+        display: none !important;
+    }
+
+    section[data-testid="stSidebar"] label[data-testid="stRadioOption"] p {
+        width: 100%;
+        margin: 0;
+        white-space: nowrap;
+    }
+
+    section[data-testid="stSidebar"] label[data-testid="stRadioOption"]:hover {
+        background: #151b17;
+        border-color: #252f28;
+        color: var(--text);
+        transform: none;
+    }
+
+    section[data-testid="stSidebar"] label[data-testid="stRadioOption"][data-selected="true"] {
+        background: #1a231c;
+        color: #dff5a9;
+        font-weight: 700;
+        box-shadow: none;
+        border: 1px solid #354435;
+    }
+
+    section[data-testid="stSidebar"] [data-testid="stCaptionContainer"] {
+        margin: 8px 8px 0;
+        padding: 8px 4px 0;
+        background: transparent;
+        border-top: 1px solid #252e28;
+        color: #758078 !important;
+        font-size: 9px;
+        font-weight: 700;
+        letter-spacing: 0.06em;
+        text-transform: uppercase;
+    }
+
+    section[data-testid="stSidebar"] input[type="radio"] {
+        accent-color: var(--accent);
+    }
+
     div[data-testid="stMetric"] {
-        background-color: #1e293b;
-        padding: 20px;
+        min-height: 104px;
+        padding: 17px 20px;
+        position: relative;
+        overflow: hidden;
+        background: linear-gradient(145deg, rgba(22, 27, 23, 0.96), rgba(14, 18, 15, 0.96));
+        border: 1px solid var(--line);
         border-radius: 12px;
-        border: 1px solid #334155;
-        transition: border-color 0.2s ease, transform 0.2s ease;
+        box-shadow: 0 8px 22px rgba(0, 0, 0, 0.10);
+        transition: border-color 180ms ease, transform 180ms ease;
+    }
+
+    div[data-testid="stMetric"]::before {
+        content: "";
+        position: absolute;
+        top: 0;
+        left: 22px;
+        width: 28px;
+        height: 2px;
+        background: var(--accent);
+        box-shadow: 0 0 16px var(--accent-glow);
     }
 
     div[data-testid="stMetric"]:hover {
-        border-color: #3b82f6;
+        border-color: rgba(183, 239, 85, 0.42);
         transform: translateY(-2px);
     }
 
     div[data-testid="stMetricLabel"] {
-        color: #cbd5e1;
+        color: #c7d0c8;
+        font-size: 12px;
+        font-weight: 780;
+        letter-spacing: 0.04em;
+        text-transform: uppercase;
+    }
+
+    [data-testid="stMetricLabel"] [data-testid="stMarkdownContainer"],
+    [data-testid="stMetricLabel"] p {
+        overflow: visible !important;
+        text-overflow: clip !important;
+        white-space: normal !important;
+        line-height: 1.35;
     }
 
     div[data-testid="stMetricValue"] {
         color: #ffffff;
-        font-weight: 700;
+        font-size: 36px;
+        font-weight: 780;
+        letter-spacing: -0.04em;
     }
 
-    /* Input controls */
+    .statzy-metric-card {
+        min-height: 104px;
+        margin-bottom: 10px;
+        padding: 16px 18px 14px;
+        position: relative;
+        overflow: hidden;
+        background: linear-gradient(145deg, rgba(22, 27, 23, 0.96), rgba(14, 18, 15, 0.96));
+        border: 1px solid var(--line);
+        border-radius: 12px;
+        box-shadow: 0 8px 22px rgba(0, 0, 0, 0.10);
+    }
+
+    .statzy-metric-card::before {
+        content: "";
+        position: absolute;
+        top: 0;
+        left: 20px;
+        width: 30px;
+        height: 2px;
+        background: var(--accent);
+        box-shadow: 0 0 14px var(--accent-glow);
+    }
+
+    .statzy-metric-card span,
+    .statzy-metric-card strong,
+    .statzy-metric-card small {
+        display: block;
+    }
+
+    .statzy-metric-card span {
+        margin-bottom: 7px;
+        color: #c9d3ca;
+        font-size: 11px;
+        font-weight: 800;
+        letter-spacing: 0.08em;
+        text-transform: uppercase;
+    }
+
+    .statzy-metric-card strong {
+        color: #ffffff;
+        font-size: 34px;
+        line-height: 1;
+        letter-spacing: -0.04em;
+    }
+
+    .statzy-metric-card small {
+        margin-top: 8px;
+        color: #98a69d;
+        font-size: 11px;
+        font-weight: 650;
+    }
+
+    .statzy-page-heading {
+        display: flex;
+        align-items: flex-end;
+        justify-content: space-between;
+        gap: 20px;
+        margin: 0 0 16px;
+    }
+
+    .statzy-page-heading h2 {
+        margin: 0;
+        font-size: 26px;
+        line-height: 1.15;
+    }
+
+    .statzy-page-heading p {
+        margin: 7px 0 0;
+        color: var(--muted);
+        font-size: 14px;
+    }
+
+    .statzy-status {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        flex: 0 0 auto;
+        margin-bottom: 3px;
+        padding: 7px 10px;
+        color: #cbd4cd;
+        background: rgba(18, 24, 20, 0.72);
+        border: 1px solid var(--line);
+        border-radius: 999px;
+        font-size: 10px;
+        font-weight: 760;
+        letter-spacing: 0.06em;
+        text-transform: uppercase;
+    }
+
+    .statzy-status::before {
+        content: "";
+        width: 7px;
+        height: 7px;
+        background: var(--accent);
+        border-radius: 50%;
+        box-shadow: 0 0 12px var(--accent);
+    }
+
+    .statzy-sidebar-brand {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        margin: 0 8px 10px;
+        padding: 8px 4px 12px;
+        background: transparent;
+        border: 0;
+        border-bottom: 1px solid #252e28;
+        border-radius: 0;
+    }
+
+    .statzy-sidebar-brand img {
+        width: 32px;
+        height: 32px;
+        border-radius: 8px;
+    }
+
+    .statzy-sidebar-brand strong {
+        color: var(--text);
+        font-size: 17px;
+        line-height: 1;
+        letter-spacing: 0.10em;
+        white-space: nowrap;
+    }
+
+    .statzy-sidebar-brand span {
+        color: var(--accent);
+    }
+
+    [data-testid="stDataFrame"] {
+        background: var(--surface);
+    }
+
+    div[data-testid="stPlotlyChart"] {
+        overflow: hidden;
+        margin: 4px 0 18px;
+        background: rgba(17, 22, 19, 0.88);
+        border: 1px solid var(--line);
+        border-radius: 12px;
+        box-shadow: 0 8px 24px rgba(0, 0, 0, 0.12);
+    }
+
     div[data-testid="stSelectbox"],
     div[data-testid="stTextInput"],
     div[data-testid="stFileUploader"] {
         margin-bottom: 10px;
     }
 
-    /* Tables */
+    div[data-testid="stSelectbox"] [data-baseweb="select"] > div,
+    div[data-testid="stTextInput"] input {
+        background: var(--surface);
+        border-color: var(--line);
+        border-radius: 9px;
+    }
+
+    div[data-testid="stFileUploader"] section {
+        background: var(--surface);
+        border: 1px dashed #465849;
+        border-radius: 13px;
+    }
+
+    div[data-testid="stFileUploader"] section button {
+        min-height: 38px;
+        color: #11170d !important;
+        background: var(--accent) !important;
+        border: 1px solid var(--accent) !important;
+        border-radius: 8px;
+        font-weight: 800;
+    }
+
+    div[data-testid="stSelectbox"] label,
+    div[data-testid="stTextInput"] label,
+    div[data-testid="stMultiSelect"] label,
+    div[data-testid="stSlider"] label,
+    div[data-testid="stNumberInput"] label,
+    div[data-testid="stFileUploader"] label {
+        color: #dce5dd !important;
+        font-size: 13px;
+        font-weight: 700;
+    }
+
+    div[data-testid="stSelectbox"] [data-baseweb="select"] *,
+    div[data-testid="stTextInput"] input,
+    div[data-testid="stNumberInput"] input {
+        color: #f4f7f1 !important;
+    }
+
     div[data-testid="stDataFrame"] {
-        border-radius: 10px;
-        border: 1px solid #334155;
         overflow: hidden;
-    }
-
-    /* Expanders */
-    div[data-testid="stExpander"] {
-        background-color: #1e293b;
-        border: 1px solid #334155;
+        border: 1px solid var(--line);
         border-radius: 10px;
-        margin-bottom: 10px;
+        background: rgba(17, 21, 18, 0.92);
     }
 
-    /* Insight cards */
-    .insight-card {
-        background-color: #1e293b;
-        border: 1px solid #334155;
+    div[data-testid="stDataFrame"] * {
+        color: #edf2eb;
+    }
+
+    div[data-testid="stExpander"] {
+        margin-bottom: 10px;
+        background: var(--surface);
+        border: 1px solid var(--line);
         border-radius: 12px;
-        padding: 18px;
+    }
+
+    .insight-card {
         margin-bottom: 14px;
+        padding: 20px;
+        background: linear-gradient(145deg, #18211b, #121915);
+        border: 1px solid var(--line);
+        border-radius: 14px;
     }
 
     .insight-title {
-        color: #f8fafc;
+        margin-bottom: 8px;
+        color: var(--text);
         font-size: 17px;
         font-weight: 700;
-        margin-bottom: 8px;
     }
 
     .insight-description {
-        color: #cbd5e1;
+        color: #c4cec4;
         font-size: 14px;
-        line-height: 1.6;
+        line-height: 1.65;
     }
 
     .insight-category {
-        color: #60a5fa;
-        font-size: 12px;
-        font-weight: 700;
-        text-transform: uppercase;
         margin-bottom: 8px;
+        color: var(--accent);
+        font-size: 11px;
+        font-weight: 750;
+        letter-spacing: 0.1em;
+        text-transform: uppercase;
     }
 
-    .insight-warning {
-        color: #fbbf24;
-        font-weight: 700;
+    .insight-warning { color: #f3c96b; font-weight: 700; }
+    .insight-info { color: var(--accent); font-weight: 700; }
+
+    div[data-testid="stButton"] button,
+    div[data-testid="stDownloadButton"] button {
+        min-height: 42px;
+        color: #f7faf5 !important;
+        background: #171e19 !important;
+        border: 1px solid #3a493f !important;
+        border-radius: 9px;
+        font-size: 14px;
+        font-weight: 760;
+        letter-spacing: 0.01em;
+        transition: transform 160ms ease, border-color 160ms ease, background 160ms ease;
     }
 
-    .insight-info {
-        color: #60a5fa;
-        font-weight: 700;
+    div[data-testid="stButton"] button *,
+    div[data-testid="stDownloadButton"] button *,
+    div[data-testid="stFileUploader"] section button * {
+        color: inherit !important;
+        font-weight: inherit;
     }
 
-    /* Divider */
+    div[data-testid="stButton"] button:hover,
+    div[data-testid="stDownloadButton"] button:hover {
+        border-color: var(--accent);
+        background: #1d261f !important;
+        transform: translateY(-1px);
+    }
+
+    div[data-testid="stButton"] button[kind="primary"] {
+        color: #11170d !important;
+        background: var(--accent) !important;
+        border-color: var(--accent) !important;
+        box-shadow: 0 8px 22px rgba(183, 239, 85, 0.12);
+    }
+
+    div[data-testid="stButton"] button[kind="primary"]:hover {
+        color: #0b0d09 !important;
+        background: #c9ff63 !important;
+        border-color: #c9ff63 !important;
+    }
+
+    div[data-testid="stButton"] button[kind="secondary"],
+    div[data-testid="stDownloadButton"] button[kind="secondary"] {
+        color: #f7faf5 !important;
+        background: #171e19 !important;
+        border-color: #3a493f !important;
+    }
+
+    div[data-testid="stAlert"] {
+        padding: 0.85rem 1rem;
+        border: 1px solid var(--line);
+        border-radius: 11px;
+    }
+
+    div[data-testid="stAlert"] [data-testid="stMarkdownContainer"] p {
+        line-height: 1.6;
+    }
+
+    div[data-testid="stSpinner"] { padding: 8px 0; }
+
     hr {
-        border-color: #334155;
-        margin-top: 1.5rem;
-        margin-bottom: 1.5rem;
+        margin: 1.1rem 0;
+        border-color: rgba(38, 48, 42, 0.82);
     }
 
-    /* Tablet responsiveness */
-@media (max-width: 768px) {
-    .block-container {
-        padding-left: 1rem;
-        padding-right: 1rem;
+    ::selection {
+        background: rgba(184, 237, 98, 0.24);
+        color: var(--text);
     }
 
-    div[data-testid="stHorizontalBlock"] {
-        flex-wrap: wrap;
-        gap: 0.75rem;
+    :focus-visible {
+        outline: 2px solid rgba(184, 237, 98, 0.72) !important;
+        outline-offset: 2px;
     }
 
-    div[data-testid="stHorizontalBlock"] > div[data-testid="column"] {
-        flex: 1 1 calc(50% - 0.75rem) !important;
-        min-width: calc(50% - 0.75rem) !important;
+    * {
+        scrollbar-width: thin;
+        scrollbar-color: #3a463f transparent;
     }
 
-    .statzy-title {
-        font-size: 27px;
-    }
-}
-
-/* Mobile responsiveness */
-@media (max-width: 480px) {
-    div[data-testid="stHorizontalBlock"] > div[data-testid="column"] {
-        flex: 1 1 100% !important;
-        min-width: 100% !important;
+    *::-webkit-scrollbar {
+        width: 8px;
+        height: 8px;
     }
 
-    .statzy-title {
-        font-size: 23px;
+    *::-webkit-scrollbar-thumb {
+        background: #3a463f;
+        border-radius: 999px;
     }
 
-    div[data-testid="stMetric"] {
-        padding: 15px;
+    @media (max-width: 768px) {
+        [data-testid="stHeader"] {
+            height: 48px !important;
+            background: rgba(9, 11, 10, 0.96) !important;
+            border-bottom: 1px solid var(--line);
+        }
+        [data-testid="stToolbar"] {
+            visibility: visible;
+        }
+        .block-container {
+            width: 100%;
+            max-width: 100%;
+            padding: 3.5rem 0.85rem 2rem;
+        }
+        section[data-testid="stSidebar"] {
+            position: fixed !important;
+            top: 0;
+            bottom: 0;
+            left: 0;
+            width: 228px !important;
+            min-width: 228px !important;
+            height: 100dvh !important;
+            z-index: 1000001 !important;
+            box-shadow: 12px 0 32px rgba(0, 0, 0, 0.28);
+            transition: transform 180ms ease, box-shadow 180ms ease;
+        }
+        section[data-testid="stSidebar"][data-collapsed="true"] {
+            transform: translateX(-100%) !important;
+            box-shadow: none;
+        }
+        section[data-testid="stSidebar"][data-collapsed="false"] {
+            transform: translateX(0) !important;
+        }
+        section[data-testid="stSidebar"] > div {
+            width: 228px;
+            max-width: 228px;
+            height: 100dvh;
+        }
+        section[data-testid="stSidebar"] > div:first-child,
+        section[data-testid="stSidebar"] [data-testid="stSidebarContent"],
+        [data-testid="stSidebarUserContent"] {
+            width: 228px !important;
+            max-width: 228px !important;
+            flex-basis: 228px !important;
+        }
+        section[data-testid="stSidebar"] label[data-testid="stRadioOption"] {
+            width: 204px !important;
+            max-width: 204px !important;
+        }
+        [data-testid="collapsedControl"] {
+            position: fixed !important;
+            top: 8px;
+            left: 8px;
+            z-index: 1002;
+        }
+        .statzy-sidebar-brand {
+            margin-right: 2px;
+            margin-left: 2px;
+        }
+        .statzy-page-heading { align-items: flex-start; }
+        .statzy-status { margin-top: 2px; }
+        div[data-testid="stHorizontalBlock"] { flex-wrap: wrap; gap: 0.75rem; }
+        div[data-testid="stHorizontalBlock"] > div[data-testid="stColumn"] {
+            flex: 1 1 calc(50% - 0.75rem) !important;
+            min-width: calc(50% - 0.75rem) !important;
+        }
     }
-}
 
-/* Consistent notification styling */
-div[data-testid="stAlert"] {
-    border-radius: 12px;
-    border: 1px solid #334155;
-    padding: 0.85rem 1rem;
-}
+    @media (max-width: 480px) {
+        .statzy-page-heading {
+            flex-direction: column;
+            align-items: flex-start;
+            gap: 12px;
+        }
+        .statzy-page-heading h2 { font-size: 23px; }
+        .statzy-page-heading p {
+            max-width: 280px;
+            font-size: 13px;
+        }
+        .statzy-status {
+            align-self: flex-start;
+        }
+        .statzy-brand::after { display: none; }
+        div[data-testid="stHorizontalBlock"] > div[data-testid="stColumn"] {
+            flex: 1 1 100% !important;
+            min-width: 100% !important;
+        }
+        .statzy-wordmark { font-size: 22px; }
+        .statzy-brand img { width: 38px; height: 38px; }
+        .statzy-subtitle {
+            max-width: 270px;
+            margin-left: 52px;
+            font-size: 12px;
+        }
+        div[data-testid="stMetric"] {
+            min-height: 96px;
+            padding: 16px;
+        }
+        div[data-testid="stMetricValue"] {
+            font-size: 30px;
+        }
+        div[data-testid="stPlotlyChart"] {
+            margin-left: -0.25rem;
+            margin-right: -0.25rem;
+            border-radius: 10px;
+        }
+        div[data-testid="stDataFrame"] {
+            width: 100%;
+            overflow-x: auto;
+        }
+    }
 
-div[data-testid="stAlert"] [data-testid="stMarkdownContainer"] p {
-    line-height: 1.6;
-}
+    [data-testid="stMain"],
+    [data-testid="stMainBlockContainer"],
+    div[data-testid="stHorizontalBlock"],
+    div[data-testid="stColumn"] {
+        min-width: 0;
+    }
 
-/* Loading spinner spacing */
-div[data-testid="stSpinner"] {
-    padding-top: 8px;
-    padding-bottom: 8px;
-}
+    @media (min-width: 769px) and (max-width: 1100px) {
+        .block-container {
+            padding-right: 1.25rem;
+            padding-left: 1.25rem;
+        }
 
-/* Improve button presentation */
-div[data-testid="stButton"] button {
-    border-radius: 8px;
-    font-weight: 600;
-    transition: border-color 0.2s ease;
-}
+        div[data-testid="stHorizontalBlock"]:has(.statzy-metric-card) {
+            display: grid !important;
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+            gap: 0.75rem;
+        }
+
+        div[data-testid="stHorizontalBlock"]:has(.statzy-metric-card) > div[data-testid="stColumn"] {
+            width: auto !important;
+            max-width: 100% !important;
+            min-width: 0 !important;
+            flex: initial !important;
+        }
+    }
+
+    @media (max-width: 768px) {
+        section[data-testid="stSidebar"] {
+            overflow-y: auto;
+            overscroll-behavior: contain;
+        }
+
+        section[data-testid="stSidebar"] > div {
+            overflow-x: hidden !important;
+            overflow-y: auto !important;
+            overscroll-behavior: contain;
+        }
+
+        section[data-testid="stSidebar"] label[data-testid="stRadioOption"] {
+            min-height: 44px;
+        }
+
+        div[data-testid="stButton"] button,
+        div[data-testid="stDownloadButton"] button,
+        div[data-testid="stFileUploader"] section button {
+            min-height: 44px;
+        }
+    }
+
+    @media (min-width: 481px) and (max-width: 768px) {
+        div[data-testid="stHorizontalBlock"]:has(.statzy-metric-card) {
+            display: grid !important;
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+            gap: 0.75rem;
+        }
+
+        div[data-testid="stHorizontalBlock"]:has(.statzy-metric-card) > div[data-testid="stColumn"] {
+            width: auto !important;
+            max-width: 100% !important;
+            min-width: 0 !important;
+            flex: initial !important;
+        }
+    }
+
+    @media (max-width: 480px) {
+        .block-container {
+            padding-right: 0.75rem;
+            padding-left: 0.75rem;
+        }
+
+        .statzy-page-heading h2 {
+            font-size: clamp(1.35rem, 6vw, 1.55rem);
+        }
+
+        .statzy-metric-card {
+            min-height: 96px;
+            padding: 14px 13px 12px;
+        }
+
+        .statzy-metric-card span {
+            font-size: 9px;
+            letter-spacing: 0.055em;
+        }
+
+        .statzy-metric-card strong {
+            font-size: clamp(1.55rem, 8vw, 1.9rem);
+        }
+
+        div[data-testid="stHorizontalBlock"]:has(.statzy-metric-card) {
+            display: grid !important;
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+            gap: 0.6rem;
+        }
+
+        div[data-testid="stHorizontalBlock"]:has(.statzy-metric-card) > div[data-testid="stColumn"] {
+            width: auto !important;
+            max-width: 100% !important;
+            min-width: 0 !important;
+            flex: initial !important;
+        }
+
+        div[data-testid="stPlotlyChart"] {
+            max-width: 100%;
+        }
+
+        div[data-testid="stDataFrame"] {
+            max-width: 100%;
+        }
+    }
+
+    @media (max-width: 340px) {
+        div[data-testid="stHorizontalBlock"]:has(.statzy-metric-card) {
+            grid-template-columns: minmax(0, 1fr);
+        }
+
+        div[data-testid="stHorizontalBlock"]:has(.statzy-metric-card) > div[data-testid="stColumn"] {
+            width: auto !important;
+        }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+        *,
+        *::before,
+        *::after {
+            scroll-behavior: auto !important;
+            animation-duration: 0.01ms !important;
+            animation-iteration-count: 1 !important;
+            transition-duration: 0.01ms !important;
+        }
+    }
 </style>
 """, unsafe_allow_html=True)
 
@@ -321,13 +1119,19 @@ def get_cached_statistics(records):
 # --------------------------------------------------
 
 st.markdown(
-    '<div class="statzy-title">📊 STATZY DATA ANALYZER</div>',
+    (
+        '<div class="statzy-brand">'
+        f'<img src="data:image/svg+xml;base64,{base64.b64encode((PROJECT_ROOT / "assets" / "statzy-mark.svg").read_bytes()).decode("ascii")}" alt="STATZY logo">'
+        '<div><div class="statzy-wordmark">STAT<span>ZY</span></div>'
+        '<div class="statzy-kicker">Data intelligence workspace</div></div>'
+        '</div>'
+    ),
     unsafe_allow_html=True
 )
 
 st.markdown(
     '<div class="statzy-subtitle">'
-    'Your intelligent data analytics workspace'
+    'Turn raw data into clear, confident decisions.'
     '</div>',
     unsafe_allow_html=True
 )
@@ -339,19 +1143,31 @@ st.divider()
 # SIDEBAR
 # --------------------------------------------------
 
-st.sidebar.title("STATZY")
+statzy_sidebar_icon = base64.b64encode(
+    (PROJECT_ROOT / "assets" / "statzy-mark.svg").read_bytes()
+).decode("ascii")
+
+st.sidebar.markdown(
+    (
+        '<div class="statzy-sidebar-brand">'
+        f'<img src="data:image/svg+xml;base64,{statzy_sidebar_icon}" alt="">'
+        '<strong>STAT<span>ZY</span></strong>'
+        '</div>'
+    ),
+    unsafe_allow_html=True
+)
 
 navigation_options = {
-    "WORK · Overview": "Overview",
-    "WORK · Datasets": "Dataset Explorer",
-    "ANALYSIS · Statistics": "Statistics",
-    "ANALYSIS · Charts": "Visualizations",
-    "ANALYSIS · Insights": "Automated Insights",
-    "ADVANCED · Predictive": "Predictive Analytics",
-    "ADVANCED · Trends": "Advanced Trend Analysis",
-    "DATA · Quality": "Data Quality & Cleaning",
-    "AI · Insights": "AI-Powered Data Insights",
-    "REPORTS · Generate": "Report Generation"
+    "Overview": "Overview",
+    "Datasets": "Dataset Explorer",
+    "Statistics": "Statistics",
+    "Visualizations": "Visualizations",
+    "Insights": "Automated Insights",
+    "Predictive": "Predictive Analytics",
+    "Trends": "Advanced Trend Analysis",
+    "Data Quality": "Data Quality & Cleaning",
+    "AI Insights": "AI-Powered Data Insights",
+    "Reports": "Report Generation"
 }
 
 selected_navigation = st.sidebar.radio(
@@ -383,11 +1199,16 @@ datasets = get_datasets()
 
 if page == "Overview":
 
-    st.header("Dashboard Overview")
-
-    st.caption(
-        "Monitor your datasets, track key metrics, "
-        "and explore your analytics workspace."
+    st.markdown(
+        (
+            '<div class="statzy-page-heading">'
+            '<div><h2>Dashboard Overview</h2>'
+            '<p>Monitor your datasets, track key metrics, '
+            'and explore your analytics workspace.</p></div>'
+            '<div class="statzy-status">Workspace live</div>'
+            '</div>'
+        ),
+        unsafe_allow_html=True
     )
 
     total_datasets = len(datasets)
@@ -417,36 +1238,32 @@ if page == "Overview":
 
     col1, col2, col3, col4 = st.columns(4)
 
-    col1.metric(
-        "Total Datasets",
-        f"{total_datasets:,}",
-        help="Total number of uploaded datasets."
-    )
+    metric_cards = [
+        ("Total datasets", f"{total_datasets:,}", "In workspace"),
+        ("Total records", f"{total_records:,}", "Across datasets"),
+        ("Total columns", f"{total_columns:,}", "Available fields"),
+        ("Average records", f"{average_records:,}", "Per dataset"),
+    ]
 
-    col2.metric(
-        "Total Records",
-        f"{total_records:,}",
-        help="Combined number of records across all datasets."
-    )
-
-    col3.metric(
-        "Total Columns",
-        f"{total_columns:,}",
-        help="Combined number of columns across all datasets."
-    )
-
-    col4.metric(
-        "Average Records",
-        f"{average_records:,}",
-        help="Average number of records per dataset."
-    )
+    for column, (label, value, detail) in zip(
+        (col1, col2, col3, col4),
+        metric_cards
+    ):
+        with column:
+            st.markdown(
+                (
+                    '<div class="statzy-metric-card">'
+                    f'<span>{label}</span>'
+                    f'<strong>{value}</strong>'
+                    f'<small>{detail}</small>'
+                    '</div>'
+                ),
+                unsafe_allow_html=True
+            )
 
     # DATASET RECORDS CHART
 
     if datasets:
-
-        st.subheader("Dataset Size Comparison")
-
         dataset_chart_data = []
 
         for dataset in datasets:
@@ -472,8 +1289,11 @@ if page == "Overview":
             orientation="h",
             text="Records",
             color="Records",
-            color_continuous_scale="Blues",
-            title="Dataset Size Comparison",
+            color_continuous_scale=[
+                [0.0, "#263a2c"],
+                [0.45, "#6a9633"],
+                [1.0, "#b8f34a"]
+            ],
             hover_data={
                 "Dataset": True,
                 "Records": True
@@ -483,19 +1303,23 @@ if page == "Overview":
         fig.update_layout(
             template="plotly_dark",
             showlegend=False,
+            paper_bgcolor="rgba(18,25,21,0)",
+            plot_bgcolor="rgba(18,25,21,0.38)",
             title={
                 "text": "Dataset Size Comparison",
-                "x": 0.02,
-                "xanchor": "left"
+                "x": 0.025,
+                "xanchor": "left",
+                "font": {"size": 18, "color": "#f4f7f1"}
             },
             xaxis_title="Number of Records",
             yaxis_title="",
             coloraxis_showscale=False,
-            height=max(320, len(chart_df) * 65),
+            height=max(300, min(420, len(chart_df) * 54)),
             margin=dict(l=20, r=40, t=65, b=45),
             font=dict(
-                family="Arial",
-                size=13
+                family="Inter, Segoe UI, Arial",
+                size=13,
+                color="#edf2eb"
             ),
             hoverlabel=dict(
                 font_size=13
@@ -522,10 +1346,7 @@ if page == "Overview":
             )
         )
 
-        st.plotly_chart(
-            fig,
-            width="stretch"
-        )
+        statzy_plotly_chart(fig)
 
     st.subheader("Recent Datasets")
 
@@ -950,10 +1771,7 @@ elif page == "Statistics":
                     ygap=2
                 )
 
-                st.plotly_chart(
-                    fig,
-                    width="stretch"
-                )
+                statzy_plotly_chart(fig)
 
             else:
 
@@ -1426,10 +2244,7 @@ elif page == "Visualizations":
 
             if fig is not None:
 
-                st.plotly_chart(
-                    fig,
-                    width="stretch"
-                )
+                statzy_plotly_chart(fig)
 
         else:
 
@@ -1891,10 +2706,7 @@ elif page == "Predictive Analytics":
                             hovermode="x unified"
                         )
 
-                        st.plotly_chart(
-                            fig,
-                            width="stretch"
-                        )
+                        statzy_plotly_chart(fig)
 
                         # FORECAST RESULTS
 
@@ -2345,10 +3157,7 @@ elif page == "Advanced Trend Analysis":
                             legend_title="Metric"
                         )
 
-                        st.plotly_chart(
-                            trend_fig,
-                            width="stretch"
-                        )
+                        statzy_plotly_chart(trend_fig)
 
                         # GROWTH RATE CHART
 
@@ -2380,10 +3189,7 @@ elif page == "Advanced Trend Analysis":
                                 hovermode="x unified"
                             )
 
-                            st.plotly_chart(
-                                growth_fig,
-                                width="stretch"
-                            )
+                            statzy_plotly_chart(growth_fig)
 
                         else:
 
@@ -3232,9 +4038,8 @@ elif page == "Report Generation":
     st.header("Report Generation")
 
     st.write(
-        "Generate downloadable PDF and Excel reports "
-        "containing dataset statistics, automated findings, "
-        "AI-powered explanations, and recommendations."
+        "Generate polished PDF and Excel reports with "
+        "dataset summaries, statistics, findings, and recommendations."
     )
 
     datasets = get_datasets()
@@ -3259,7 +4064,107 @@ elif page == "Report Generation":
 
                 automated_insights = generate_insights(records)
 
-                ai_insights = generate_ai_insights(records)
+                report_df = pd.DataFrame(records)
+                report_date_columns = [
+                    column
+                    for column in report_df.columns
+                    if detect_datetime_column(
+                        column,
+                        report_df[column]
+                    ) is not None
+                ]
+                report_numeric_columns = [
+                    column
+                    for column in report_df.columns
+                    if column not in report_date_columns
+                    and pd.to_numeric(
+                        report_df[column],
+                        errors="coerce"
+                    ).notna().any()
+                ]
+
+                trend_result = None
+                forecast_result = None
+
+                with st.expander(
+                    "Optional time-series analysis",
+                    expanded=False
+                ):
+                    if report_date_columns and report_numeric_columns:
+                        report_date_column = st.selectbox(
+                            "Date column",
+                            report_date_columns,
+                            key=f"report_date_{selected_dataset.id}"
+                        )
+                        report_target_column = st.selectbox(
+                            "Value column",
+                            report_numeric_columns,
+                            key=f"report_target_{selected_dataset.id}"
+                        )
+                        report_aggregation = st.selectbox(
+                            "Aggregation by date",
+                            ["sum", "mean"],
+                            key=f"report_aggregation_{selected_dataset.id}"
+                        )
+                        include_trend = st.checkbox(
+                            "Include historical trend analysis",
+                            key=f"report_include_trend_{selected_dataset.id}"
+                        )
+                        include_forecast = st.checkbox(
+                            "Include forecast",
+                            key=f"report_include_forecast_{selected_dataset.id}"
+                        )
+
+                        if include_trend:
+                            try:
+                                trend_result = analyze_trends(
+                                    records,
+                                    date_column=report_date_column,
+                                    target_column=report_target_column,
+                                    aggregation=report_aggregation
+                                )
+                            except ValueError as error:
+                                st.warning(
+                                    f"Trend analysis was omitted: {error}"
+                                )
+
+                        if include_forecast:
+                            forecast_periods = st.slider(
+                                "Forecast periods",
+                                min_value=1,
+                                max_value=30,
+                                value=7,
+                                key=f"report_forecast_periods_{selected_dataset.id}"
+                            )
+                            non_negative_forecast = st.checkbox(
+                                "Limit predictions to zero or above",
+                                value=False,
+                                key=f"report_non_negative_{selected_dataset.id}"
+                            )
+                            try:
+                                forecast_result = forecast_dataset(
+                                    records,
+                                    date_column=report_date_column,
+                                    target_column=report_target_column,
+                                    periods=forecast_periods,
+                                    aggregation=report_aggregation,
+                                    non_negative=non_negative_forecast
+                                )
+                            except ValueError as error:
+                                st.warning(
+                                    f"Forecast was omitted: {error}"
+                                )
+                    else:
+                        st.info(
+                            "This dataset needs a recognizable date column "
+                            "and a numeric column for trend or forecast sections."
+                        )
+
+                ai_insights = generate_ai_insights(
+                    records,
+                    forecast_result=forecast_result,
+                    trend_result=trend_result
+                )
 
                 col1, col2, col3 = st.columns(3)
 
@@ -3282,17 +4187,26 @@ elif page == "Report Generation":
 
                 st.subheader("Report Contents")
 
-                st.markdown(
-                    """
-                    - Dataset information and original records
-                    - Descriptive statistics
-                    - Column statistics and correlations
-                    - Automated analysis findings
-                    - AI-powered executive summary
-                    - Business recommendations
-                    - Data quality summary
-                    """
-                )
+                report_contents = [
+                    "Dataset overview and a readable PDF data preview",
+                    "Complete original records in the Excel workbook",
+                    "Executive summary and insight-category breakdown",
+                    "Column-level descriptive statistics and correlations",
+                    "Finding severity, affected columns, and evidence",
+                    "Data-quality summary and actionable recommendations",
+                ]
+                if trend_result:
+                    report_contents.append(
+                        "Historical trend metrics and observation history"
+                    )
+                if forecast_result:
+                    report_contents.append(
+                        "Forecast values, assumptions, and model warnings"
+                    )
+                st.markdown("\n".join(
+                    f"- {item}"
+                    for item in report_contents
+                ))
 
                 st.divider()
 
@@ -3300,25 +4214,38 @@ elif page == "Report Generation":
 
                 try:
 
-                    pdf_data = generate_pdf_report(
+                    importlib.reload(report_generator)
+
+                    pdf_data = report_generator.generate_pdf_report(
                         dataset_name=selected_dataset.name,
                         records=records,
                         statistics=statistics,
                         automated_insights=automated_insights,
-                        ai_insights=ai_insights
+                        ai_insights=ai_insights,
+                        trend_result=trend_result,
+                        forecast_result=forecast_result
                     )
 
-                    excel_data = generate_excel_report(
+                    excel_data = report_generator.generate_excel_report(
                         dataset_name=selected_dataset.name,
                         records=records,
                         statistics=statistics,
                         automated_insights=automated_insights,
-                        ai_insights=ai_insights
+                        ai_insights=ai_insights,
+                        trend_result=trend_result,
+                        forecast_result=forecast_result
                     )
 
                     filename = Path(
                         selected_dataset.filename or selected_dataset.name
                     ).stem
+                    filename = re.sub(
+                        r"[^\w.-]+",
+                        "_",
+                        filename,
+                        flags=re.UNICODE
+                    ).strip("._-")
+                    filename = filename or "dataset"
 
                     col1, col2 = st.columns(2)
 

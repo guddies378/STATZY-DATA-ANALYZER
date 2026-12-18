@@ -166,8 +166,11 @@ def _explain_forecast(forecast_result):
     model = forecast_result.get("model", "Forecast model")
     trend = forecast_result.get("trend", "undetermined")
     observations = forecast_result.get(
-        "training_observations",
-        forecast_result.get("historical_observations")
+        "training_points",
+        forecast_result.get(
+            "training_observations",
+            forecast_result.get("historical_observations")
+        )
     )
     warnings = forecast_result.get("warnings", [])
 
@@ -246,7 +249,10 @@ def generate_ai_insights(
 
     if trend_result:
         direction = trend_result.get("trend", "undetermined")
-        percentage = trend_result.get("overall_percentage_change")
+        percentage = trend_result.get(
+            "overall_percentage_change",
+            trend_result.get("percentage_change")
+        )
 
         if percentage is not None:
             trend_text = (
