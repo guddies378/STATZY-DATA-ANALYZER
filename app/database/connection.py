@@ -13,9 +13,11 @@ DATA_DIR = BASE_DIR / "data"
 # Load environment variables from the project root.
 load_dotenv(BASE_DIR / ".env")
 
-DATABASE_URL = os.getenv(
-    "STATZY_DATABASE_URL",
-    f"sqlite:///{(DATA_DIR / 'statzy.db').as_posix()}"
+DEFAULT_DATABASE_URL = f"sqlite:///{(DATA_DIR / 'statzy.db').as_posix()}"
+
+DATABASE_URL = (
+    os.getenv("STATZY_DATABASE_URL", "").strip()
+    or DEFAULT_DATABASE_URL
 )
 
 if DATABASE_URL.startswith("sqlite:///"):
