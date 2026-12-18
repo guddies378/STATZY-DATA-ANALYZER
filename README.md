@@ -220,6 +220,6 @@ By default, the API and dashboard bind to `127.0.0.1`, making them accessible fr
 
 Additional network security, authentication, HTTPS, and production hosting configuration are required before exposing the application to external networks.
 
-## License
+## 📜 License
 
-No license has been specified yet.
+© 2026 Mark James F. Manlangit. All Rights Reserved.
