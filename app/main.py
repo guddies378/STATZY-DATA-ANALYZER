@@ -20,7 +20,7 @@ from app.analytics.visualization import (
 )
 
 from app.database.connection import get_db
-from app.upload import upload_dataset
+from app.upload import upload_dataset, MAX_UPLOAD_SIZE_BYTES
 from app.logging_config import configure_logging
 
 
@@ -100,21 +100,43 @@ def delete_dataset(dataset_id: int, db: Session = Depends(get_db)):
     }
 
 
+
 @app.post("/upload")
 async def upload_file(
     file: UploadFile = File(...),
     db: Session = Depends(get_db)
 ):
     try:
-        content = await file.read()
+        content = bytearray()
+
+        while True:
+            chunk = await file.read(1024 * 1024)
+
+            if not chunk:
+                break
+
+            content.extend(chunk)
+
+            if len(content) > MAX_UPLOAD_SIZE_BYTES:
+                raise HTTPException(
+                    status_code=413,
+                    detail=(
+                        "File exceeds the maximum upload size of "
+                        f"{MAX_UPLOAD_SIZE_BYTES // (1024 * 1024)} MB."
+                    )
+                )
 
         result = upload_dataset(
             db,
-            content,
+            bytes(content),
             file.filename
         )
 
         return result
+
+    except HTTPException:
+        db.rollback()
+        raise
 
     except (ValueError, UnicodeDecodeError) as error:
         db.rollback()
@@ -132,6 +154,10 @@ async def upload_file(
             status_code=500,
             detail="An unexpected error occurred during upload."
         )
+
+    finally:
+        await file.close()
+
 
 
 def get_dataset_dataframe(dataset_id: int, db: Session):

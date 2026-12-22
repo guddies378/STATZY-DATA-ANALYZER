@@ -702,6 +702,57 @@ def test_failed_upload_does_not_create_records(client, test_db):
     assert test_db.query(DataRecord).count() == initial_record_count
 
 
+def test_oversized_upload_returns_413(client, monkeypatch):
+    monkeypatch.setattr(
+        "app.main.MAX_UPLOAD_SIZE_BYTES",
+        10
+    )
+
+    response = client.post(
+        "/upload",
+        files={
+            "file": (
+                "large.csv",
+                b"x" * 11,
+                "text/csv"
+            )
+        }
+    )
+
+    assert response.status_code == 413
+    assert "maximum upload size" in response.json()["detail"]
+
+
+def test_oversized_upload_does_not_create_dataset(
+    client,
+    test_db,
+    monkeypatch
+):
+    monkeypatch.setattr(
+        "app.main.MAX_UPLOAD_SIZE_BYTES",
+        10
+    )
+
+    initial_dataset_count = test_db.query(Dataset).count()
+    initial_record_count = test_db.query(DataRecord).count()
+
+    response = client.post(
+        "/upload",
+        files={
+            "file": (
+                "large.csv",
+                b"x" * 11,
+                "text/csv"
+            )
+        }
+    )
+
+    assert response.status_code == 413
+    assert test_db.query(Dataset).count() == initial_dataset_count
+    assert test_db.query(DataRecord).count() == initial_record_count
+
+
+
 def test_list_datasets(client, test_db):
     test_db.add(Dataset(
         name="list_test",

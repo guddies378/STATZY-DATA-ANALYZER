@@ -33,7 +33,10 @@ from app.analytics.cleaning import (
     clean_dataset
 )
 from app.ai.insights import generate_ai_insights
-from app.upload import upload_dataset
+from app.upload import (
+    upload_dataset,
+    MAX_UPLOAD_SIZE_BYTES
+)
 from app.logging_config import configure_logging
 from app.reports import generator as report_generator
 
@@ -1399,6 +1402,7 @@ elif page == "Dataset Explorer":
         help="Supported formats: CSV, XLSX and XLS."
     )
 
+    
     if uploaded_file is not None:
 
         st.write(
@@ -1410,7 +1414,15 @@ elif page == "Dataset Explorer":
             f"File size: {uploaded_file.size / 1024:.2f} KB"
         )
 
-        if st.button(
+        max_size_mb = MAX_UPLOAD_SIZE_BYTES / (1024 * 1024)
+
+        if uploaded_file.size > MAX_UPLOAD_SIZE_BYTES:
+            st.error(
+                f"File is too large. The maximum allowed size is "
+                f"{max_size_mb:.0f} MB."
+            )
+
+        elif st.button(
             "Upload Dataset",
             type="primary",
             width="stretch"
@@ -1460,14 +1472,25 @@ elif page == "Dataset Explorer":
 
                 st.rerun()
 
-            except Exception as error:
+            except (ValueError, UnicodeDecodeError) as error:
 
                 db.rollback()
 
-                logger.exception("Unexpected dashboard dataset upload error")
-
                 st.error(
                     f"Upload failed: {error}"
+                )
+
+            except Exception:
+
+                db.rollback()
+
+                logger.exception(
+                    "Unexpected dashboard dataset upload error"
+                )
+
+                st.error(
+                    "An unexpected error occurred during upload. "
+                    "Please check the application logs."
                 )
 
             finally:
